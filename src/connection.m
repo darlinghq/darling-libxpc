@@ -1361,7 +1361,15 @@ XPC_EXPORT
 void xpc_connection_activate(xpc_connection_t xconn) {
 	TO_OBJC_CHECKED(connection, xconn, conn) {
 		if ([conn activate]) {
-			[conn decrementSuspensionCount];
+			// Activation takes over the initial suspension. If the caller suspended the connection before activating
+			// it, the connection stays suspended until the matching resume: suspend its channel now, so that the
+			// resume that brings the count to zero has a suspension to undo.
+			if (![conn decrementSuspensionCount]) {
+				struct xpc_connection_s* this = (struct xpc_connection_s*)conn;
+				if (this->mach_ctx) {
+					dispatch_suspend(this->mach_ctx);
+				}
+			}
 		}
 	}
 };
