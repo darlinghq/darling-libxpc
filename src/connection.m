@@ -31,6 +31,8 @@
 #include <signal.h>
 #include <bootstrap_priv.h>
 
+static void xpc_conn_note_invalidation(struct xpc_connection_s* this, const char* reason);
+
 XPC_CLASS_SYMBOL_DECL(connection);
 
 XPC_GENARR_DEF(connection, XPC_CLASS(connection)*, /* non-static */);
@@ -290,6 +292,7 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 			xpc_assert(!this->is_cancelled);
 
 			this->is_cancelled = true;
+			xpc_conn_note_invalidation(this, "the connection was cancelled");
 			[self.parentServer removeServerPeer: self]; // server peers should unregister themselves from their parent servers
 			xpc_log_debug(connection, "connection %p: cancelled", self);
 
@@ -499,6 +502,13 @@ const struct dispatch_mach_xpc_hooks_s dmxh_hooks = {
 	.dmxh_enable_sigterm_notification = dmxh_enable_sigterm_notification,
 };
 
+// Records why the connection is (becoming) invalid. Only the first reason is kept, so that the cause is not overwritten by the
+// cancellation it triggers.
+static void xpc_conn_note_invalidation(struct xpc_connection_s* this, const char* reason) {
+	const char* expected = NULL;
+	atomic_compare_exchange_strong(&this->invalidation_reason, &expected, reason);
+};
+
 OS_OBJECT_NONLAZY_CLASS
 @implementation XPC_CLASS(connection)
 
@@ -614,6 +624,7 @@ OS_OBJECT_USES_XREF_DISPOSE();
 	}
 
 	if (this->mach_ctx) {
+		xpc_conn_note_invalidation(this, "the last reference to the connection was released");
 		dispatch_mach_cancel(this->mach_ctx);
 	}
 
@@ -925,6 +936,7 @@ invalid_out:
 	// the DISPATCH_MACH_CANCELED event then delivers XPC_ERROR_CONNECTION_INVALID to the event handler,
 	// and messages sent afterwards fail and have their reply handlers called.
 	this->lookup_failed = true;
+	xpc_conn_note_invalidation(this, "the named service could not be found");
 	dispatch_mach_connect(this->mach_ctx, MACH_PORT_NULL, MACH_PORT_NULL, NULL);
 	dispatch_mach_cancel(this->mach_ctx);
 	this->activated = true;
@@ -1008,9 +1020,17 @@ invalid_out:
 	dispatch_suspend(this->mach_ctx);
 }
 
+- (char*)copyInvalidationReason
+{
+	XPC_THIS_DECL(connection);
+	const char* reason = atomic_load(&this->invalidation_reason);
+	return reason ? strdup(reason) : NULL;
+}
+
 - (void)cancel
 {
 	XPC_THIS_DECL(connection);
+	xpc_conn_note_invalidation(this, "xpc_connection_cancel was called on the connection");
 	this->suspension_count = 0;
 	dispatch_mach_cancel(this->mach_ctx);
 }
@@ -1256,6 +1276,14 @@ xpc_object_t xpc_connection_send_message_with_reply_sync(xpc_connection_t xconn,
 		TO_OBJC_CHECKED(dictionary, xmsg, msg) {
 			return [conn sendMessageWithSynchronousReply: msg];
 		}
+	}
+	return NULL;
+};
+
+XPC_EXPORT
+char* xpc_connection_copy_invalidation_reason(xpc_connection_t xconn) {
+	TO_OBJC_CHECKED(connection, xconn, conn) {
+		return [conn copyInvalidationReason];
 	}
 	return NULL;
 };

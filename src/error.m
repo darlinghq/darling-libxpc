@@ -69,6 +69,7 @@ struct _xpc_dictionary_s {
 XPC_ERROR_DEFINITION(connection_interrupted, "Connection interrupted");
 XPC_ERROR_DEFINITION(connection_invalid, "Connection invalid");
 XPC_ERROR_DEFINITION(termination_imminent, "Termination imminent");
+XPC_ERROR_DEFINITION(peer_code_signing_requirement, "Peer code signing requirement not satisfied");
 
 OS_OBJECT_NONLAZY_CLASS
 @implementation XPC_CLASS(error)

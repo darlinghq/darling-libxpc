@@ -64,6 +64,12 @@ void xpc_service_kickstart(xpc_service_t xservice, bool suspended, bool kill) {
 };
 
 XPC_EXPORT
+void xpc_service_kickstart_with_flags(xpc_service_t xservice, uint64_t flags) {
+	// flags is a guess: the successor of xpc_service_kickstart(service, suspended, kill)
+	xpc_stub();
+};
+
+XPC_EXPORT
 void xpc_service_set_attach_handler(xpc_service_t xservice, void (^handler)(xpc_service_instance_t xinstance)) {
 	xpc_stub();
 };

@@ -17,6 +17,7 @@
  * along with Darling.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <errno.h>
 #import <xpc/xpc.h>
 #import <launch.h>
 #import <xpc/util.h>
@@ -275,4 +276,24 @@ XPC_EXPORT
 kern_return_t xpc_call_wakeup(mach_port_t port, int status) {
 	xpc_stub();
 	return -1;
+};
+
+// Service statistics of launchd. Darling's launchd keeps none, so enabling or disabling them fails with ENOSYS and the copy
+// returns no statistics. The prototypes are inferred from the names (evidence tier: inference).
+XPC_EXPORT
+int launch_service_stats_enable(void) {
+	xpc_stub();
+	return ENOSYS;
+};
+
+XPC_EXPORT
+int launch_service_stats_disable(void) {
+	xpc_stub();
+	return ENOSYS;
+};
+
+XPC_EXPORT
+xpc_object_t _launch_service_stats_copy_impl(void) {
+	xpc_stub();
+	return NULL;
 };

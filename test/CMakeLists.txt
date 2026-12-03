@@ -9,6 +9,7 @@ set(TEST_SOURCES
 	data.c
 	dictionary.m
 	main.c
+	missing-symbols.c
 	plist.c
 	string.c
 	type.c

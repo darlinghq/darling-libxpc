@@ -121,6 +121,12 @@ void xpc_service_instance_set_path(xpc_service_instance_t xinstance, const char*
 };
 
 XPC_EXPORT
+void xpc_service_instance_set_use_sec_transition_shims(xpc_service_instance_t xinstance) {
+	// unsure whether it takes a flag argument
+	xpc_stub();
+};
+
+XPC_EXPORT
 void xpc_service_instance_set_start_suspended(xpc_service_instance_t xinstance) {
 	// takes no other arguments; supposed to set the "start suspended" internal flag
 	xpc_stub();

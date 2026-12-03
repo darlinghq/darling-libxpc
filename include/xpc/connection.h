@@ -35,15 +35,22 @@ __BEGIN_DECLS
 XPC_EXPORT const struct _xpc_dictionary_s _xpc_error_connection_interrupted;
 XPC_EXPORT const struct _xpc_dictionary_s _xpc_error_connection_invalid;
 XPC_EXPORT const struct _xpc_dictionary_s _xpc_error_termination_imminent;
+XPC_EXPORT const struct _xpc_dictionary_s _xpc_error_peer_code_signing_requirement;
 
 #define XPC_ERROR_CONNECTION_INTERRUPTED XPC_GLOBAL_OBJECT(_xpc_error_connection_interrupted)
 #define XPC_ERROR_CONNECTION_INVALID XPC_GLOBAL_OBJECT(_xpc_error_connection_invalid)
 #define XPC_ERROR_TERMINATION_IMMINENT XPC_GLOBAL_OBJECT(_xpc_error_termination_imminent)
+// Documented as delivered when the peer does not satisfy a code signing requirement set on the connection. Darling has no
+// code signing requirement support, so it never delivers it; the constant exists so that callers can compare against it.
+#define XPC_ERROR_PEER_CODE_SIGNING_REQUIREMENT XPC_GLOBAL_OBJECT(_xpc_error_peer_code_signing_requirement)
 
 typedef void (*xpc_finalizer_t)(void *value);
 
 void xpc_connection_activate(xpc_connection_t connection);
 void xpc_connection_cancel(xpc_connection_t connection);
+
+// Returns a malloc'd description of why the connection was invalidated, or NULL if it has not been. The caller frees it.
+char* _Nullable xpc_connection_copy_invalidation_reason(xpc_connection_t connection);
 xpc_connection_t xpc_connection_create(const char *name, dispatch_queue_t targetq);
 xpc_connection_t xpc_connection_create_from_endpoint(xpc_endpoint_t endpoint);
 xpc_connection_t xpc_connection_create_mach_service(const char *name, dispatch_queue_t targetq, uint64_t flags);

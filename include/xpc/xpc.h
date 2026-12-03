@@ -121,6 +121,7 @@ typedef void (*xpc_connection_handler_t)(xpc_connection_t connection);
 #endif
 
 xpc_object_t xpc_array_create(xpc_object_t  _Nonnull const *objects, size_t count);
+xpc_object_t xpc_array_create_empty(void);
 xpc_object_t xpc_bool_create(bool value);
 xpc_object_t xpc_data_create(const void *bytes, size_t length);
 xpc_object_t xpc_date_create(int64_t interval);

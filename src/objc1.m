@@ -60,6 +60,7 @@
 	_(int64, int64) \
 	_(mach_recv, mach_recv) \
 	_(mach_send, mach_send) \
+	_(mach_send_once, mach_send_once) \
 	_(null, null) \
 	_(pipe, pipe) \
 	_(pointer, pointer) \

@@ -29,6 +29,10 @@ XPC_EXPORT
 XPC_TYPE(_xpc_type_mach_send);
 #define XPC_TYPE_MACH_SEND (&_xpc_type_mach_send)
 
+XPC_EXPORT
+XPC_TYPE(_xpc_type_mach_send_once);
+#define XPC_TYPE_MACH_SEND_ONCE (&_xpc_type_mach_send_once)
+
 XPC_IGNORE_DUPLICATE_PROTOCOL_PUSH;
 XPC_DECL(xpc_mach_send);
 XPC_IGNORE_DUPLICATE_PROTOCOL_POP;

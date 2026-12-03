@@ -56,6 +56,7 @@ set(xpc_sources
 	src/launchd.m
 	src/mach_recv.m
 	src/mach_send.m
+	src/mach_send_once.m
 	src/misc.m
 	src/null.m
 	src/objc1.m
