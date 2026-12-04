@@ -149,3 +149,12 @@ target_link_libraries(libxpc_test_null_mach_ctx
 )
 
 install(TARGETS libxpc_test_null_mach_ctx DESTINATION libexec/darling/usr/libexec)
+
+add_darling_executable(libxpc_test_activate_lifetime activate-lifetime.c)
+
+target_link_libraries(libxpc_test_activate_lifetime
+	xpc_static
+	objc
+)
+
+install(TARGETS libxpc_test_activate_lifetime DESTINATION libexec/darling/usr/libexec)
