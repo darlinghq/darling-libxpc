@@ -79,6 +79,7 @@ struct xpc_connection_s {
 	//
 	pthread_rwlock_t activated_lock;
 	bool activated;
+	bool initial_suspension_consumed;
 	pthread_rwlock_t server_peers_lock;
 	xpc_genarr_connection_t server_peers;
 	pthread_rwlock_t remote_credentials_lock;
@@ -98,6 +99,7 @@ struct xpc_connection_s {
 	xpc_handler_t event_handler; // see event_handler_lock
 	xpc_finalizer_t finalizer;
 	atomic_intmax_t suspension_count;
+	atomic_bool cancel_called;
 	bool is_cancelled;
 	// why the connection became invalid: a static string, written once (the first reason wins) and read by
 	// xpc_connection_copy_invalidation_reason; NULL while the connection has not been invalidated
@@ -179,6 +181,7 @@ struct xpc_connection_s {
  * @returns `YES` if the connection was activated as a result of this call, `NO` otherwise.
  */
 - (BOOL)activate;
+- (BOOL)activateConsumingSuspension: (BOOL)consumeSuspension;
 
 - (void)enqueueSendBarrier: (dispatch_block_t)barrier;
 
