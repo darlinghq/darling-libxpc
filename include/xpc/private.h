@@ -110,9 +110,13 @@ char* xpc_dictionary_copy_basic_description(xpc_object_t xdict);
 
 bool xpc_dictionary_expects_reply(xpc_object_t xdict);
 
+#if !DARLING_NO_LIBDISPATCH
 void xpc_dictionary_handoff_reply(xpc_object_t xdict, dispatch_queue_t queue, dispatch_block_t block);
+#endif /* !DARLING_NO_LIBDISPATCH */
 
+#if !DARLING_NO_LIBDISPATCH
 void xpc_dictionary_handoff_reply_f(xpc_object_t xdict, dispatch_queue_t queue, void* context, dispatch_function_t function);
+#endif /* !DARLING_NO_LIBDISPATCH */
 
 void xpc_dictionary_send_reply(xpc_object_t xdict);
 
@@ -138,15 +142,21 @@ void _xpc_bool_set_value(xpc_object_t xbool, bool value);
 
 const char* xpc_type_get_name(xpc_type_t xtype);
 
+#if !DARLING_NO_LIBDISPATCH
 xpc_connection_t xpc_connection_create_listener(const char* name, dispatch_queue_t queue);
+#endif /* !DARLING_NO_LIBDISPATCH */
 
 XPC_EXPORT int xpc_event_publisher_fire_noboost(xpc_event_publisher_t xpub, uint64_t token, xpc_object_t details);
 
 XPC_EXPORT xpc_object_t xpc_event_publisher_create(const char* name, void* some_parameter);
 
+#if __BLOCKS__
 XPC_EXPORT void xpc_event_publisher_set_handler(xpc_event_publisher_t xpub, void (^handler)());
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 XPC_EXPORT void xpc_event_publisher_set_error_handler(xpc_event_publisher_t xpub, void (^handler)());
+#endif /* __BLOCKS__ */
 
 XPC_EXPORT void xpc_event_publisher_activate(xpc_event_publisher_t xpub);
 

@@ -44,9 +44,13 @@ typedef void (*xpc_finalizer_t)(void *value);
 
 void xpc_connection_activate(xpc_connection_t connection);
 void xpc_connection_cancel(xpc_connection_t connection);
+#if !DARLING_NO_LIBDISPATCH
 xpc_connection_t xpc_connection_create(const char *name, dispatch_queue_t targetq);
+#endif /* !DARLING_NO_LIBDISPATCH */
 xpc_connection_t xpc_connection_create_from_endpoint(xpc_endpoint_t endpoint);
+#if !DARLING_NO_LIBDISPATCH
 xpc_connection_t xpc_connection_create_mach_service(const char *name, dispatch_queue_t targetq, uint64_t flags);
+#endif /* !DARLING_NO_LIBDISPATCH */
 au_asid_t xpc_connection_get_asid(xpc_connection_t connection);
 void * xpc_connection_get_context(xpc_connection_t connection);
 gid_t xpc_connection_get_egid(xpc_connection_t connection);
@@ -55,12 +59,16 @@ const char * xpc_connection_get_name(xpc_connection_t connection);
 pid_t xpc_connection_get_pid(xpc_connection_t connection);
 void xpc_connection_resume(xpc_connection_t connection);
 void xpc_connection_send_message(xpc_connection_t connection, xpc_object_t message);
+#if !DARLING_NO_LIBDISPATCH
 void xpc_connection_send_message_with_reply(xpc_connection_t connection, xpc_object_t message, dispatch_queue_t replyq, xpc_handler_t handler);
+#endif /* !DARLING_NO_LIBDISPATCH */
 xpc_object_t xpc_connection_send_message_with_reply_sync(xpc_connection_t connection, xpc_object_t message);
 void xpc_connection_set_context(xpc_connection_t connection, void *context);
 void xpc_connection_set_event_handler(xpc_connection_t connection, xpc_handler_t handler);
 void xpc_connection_set_finalizer_f(xpc_connection_t connection, xpc_finalizer_t finalizer);
+#if !DARLING_NO_LIBDISPATCH
 void xpc_connection_set_target_queue(xpc_connection_t connection, dispatch_queue_t targetq);
+#endif /* !DARLING_NO_LIBDISPATCH */
 void xpc_connection_suspend(xpc_connection_t connection);
 
 __END_DECLS
