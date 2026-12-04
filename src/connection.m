@@ -1166,17 +1166,6 @@ invalid_out:
 	dispatch_mach_msg_t reply = NULL;
 	XPC_CLASS(dictionary)* result = nil;
 	mach_msg_header_t* header = NULL;
-	BOOL activated;
-
-	/* A failed bootstrap lookup leaves a named connection unactivated.  Do not
-	 * hand such a connection to dispatch_mach's synchronous wait: there is no
-	 * peer that can ever provide the reply. */
-	pthread_rwlock_rdlock(&this->activated_lock);
-	activated = this->activated;
-	pthread_rwlock_unlock(&this->activated_lock);
-	if (!activated) {
-		return XPC_ERROR_CONNECTION_INVALID;
-	}
 
 	if (atomic_load_explicit(&this->lookup_failed, memory_order_acquire) || !this->mach_ctx) {
 		// the named service doesn't exist or has no channel, so there is no peer that could ever reply.

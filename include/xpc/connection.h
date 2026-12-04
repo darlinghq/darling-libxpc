@@ -53,7 +53,6 @@ gid_t xpc_connection_get_egid(xpc_connection_t connection);
 uid_t xpc_connection_get_euid(xpc_connection_t connection);
 const char * xpc_connection_get_name(xpc_connection_t connection);
 pid_t xpc_connection_get_pid(xpc_connection_t connection);
-void *xpc_connection_get_context(xpc_connection_t connection);
 void xpc_connection_resume(xpc_connection_t connection);
 void xpc_connection_send_message(xpc_connection_t connection, xpc_object_t message);
 void xpc_connection_send_message_with_reply(xpc_connection_t connection, xpc_object_t message, dispatch_queue_t replyq, xpc_handler_t handler);
