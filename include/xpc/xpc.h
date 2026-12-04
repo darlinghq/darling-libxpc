@@ -20,7 +20,9 @@
 #ifndef __XPC_H__
 #define __XPC_H__
 
+#if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
+#endif
 #include <os/object.h>
 
 #include <bsm/audit.h>
@@ -57,9 +59,15 @@ typedef void *xpc_object_t;
 #define XPC_RETURNS_RETAINED
 #endif
 
+#if __BLOCKS__
 typedef bool (^xpc_array_applier_t)(size_t index, xpc_object_t _Nonnull value);
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 typedef void (^xpc_handler_t)(xpc_object_t object);
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 typedef bool (^xpc_dictionary_applier_t)(const char *key, xpc_object_t value);
+#endif /* __BLOCKS__ */
 
 XPC_EXPORT XPC_TYPE(_xpc_type_array);
 XPC_EXPORT XPC_TYPE(_xpc_type_bool);
@@ -148,13 +156,17 @@ const uint8_t * xpc_uuid_get_bytes(xpc_object_t xuuid);
 
 size_t xpc_string_get_length(xpc_object_t xstring);
 
+#if !DARLING_NO_LIBDISPATCH
 xpc_object_t xpc_data_create_with_dispatch_data(dispatch_data_t ddata);
+#endif /* !DARLING_NO_LIBDISPATCH */
 size_t xpc_data_get_bytes(xpc_object_t xdata, void *buffer, size_t off, size_t length);
 const void * xpc_data_get_bytes_ptr(xpc_object_t xdata);
 size_t xpc_data_get_length(xpc_object_t xdata);
 
 void xpc_array_append_value(xpc_object_t xarray, xpc_object_t value);
+#if __BLOCKS__
 bool xpc_array_apply(xpc_object_t xarray, xpc_array_applier_t applier);
+#endif /* __BLOCKS__ */
 size_t xpc_array_get_count(xpc_object_t xarray);
 const void * xpc_array_get_data(xpc_object_t xarray, size_t index, size_t *length);
 void* _Nullable xpc_array_get_pointer(xpc_object_t xarray, size_t index);
@@ -169,7 +181,9 @@ void xpc_array_set_string(xpc_object_t xarray, size_t index, const char *string)
 void xpc_array_set_uint64(xpc_object_t xarray, size_t index, uint64_t value);
 void xpc_array_set_value(xpc_object_t xarray, size_t index, xpc_object_t value);
 
+#if __BLOCKS__
 bool xpc_dictionary_apply(xpc_object_t xdict, xpc_dictionary_applier_t applier);
+#endif /* __BLOCKS__ */
 xpc_object_t xpc_dictionary_create_reply(xpc_object_t original);
 int xpc_dictionary_dup_fd(xpc_object_t xdict, const char *key);
 bool xpc_dictionary_get_bool(xpc_object_t xdict, const char *key);
@@ -211,7 +225,9 @@ extern const char* const _xpc_event_key_name;
 #define XPC_EVENT_KEY_NAME _xpc_event_key_name
 
 #if __BLOCKS__
+#if !DARLING_NO_LIBDISPATCH
 void xpc_set_event_stream_handler(const char* stream, dispatch_queue_t targetq, xpc_handler_t handler);
+#endif /* !DARLING_NO_LIBDISPATCH */
 #endif
 
 __END_DECLS
