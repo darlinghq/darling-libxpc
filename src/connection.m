@@ -284,12 +284,17 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 			xpc_log_debug(connection, "connection %p: connected (with send port %u and receive port %u)", self, this->send_port, this->recv_port);
 		} break;
 
+		case DISPATCH_MACH_MESSAGE_SENT: {
+			// The kernel consumed the message's rights on a successful send.
+			// Destroying its descriptors here can destroy a transferred receive
+			// right when the peer is in this task, or a reused local port name.
+		} break;
+
 		case DISPATCH_MACH_CANCELED: {
 			// we should only ever receive a single DISPATCH_MACH_CANCELED event
 			xpc_assert(!this->is_cancelled);
 
 			this->is_cancelled = true;
-			[self.parentServer removeServerPeer: self]; // server peers should unregister themselves from their parent servers
 			xpc_log_debug(connection, "connection %p: cancelled", self);
 
 			call_event_handler(self, XPC_ERROR_CONNECTION_INVALID);
@@ -297,6 +302,10 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 			// we're never going to call the event handler again, so release it;
 			// if they were holding a reference on us, it gets released
 			Block_release(exchange_event_handler(self, NULL));
+
+			// Keep the parent's external reference through the callback, which
+			// may retain the peer to finish handling cancellation asynchronously.
+			[self.parentServer removeServerPeer: self];
 
 			// the channel is finished with our ports; give them up now rather than in -dealloc, which may be much later
 			// if the user keeps their reference. this is what tells the other end that the connection is gone.
@@ -361,14 +370,6 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 				// let the user know that the connection got wonky
 				call_event_handler(self, XPC_ERROR_CONNECTION_INTERRUPTED);
 			}
-		} break;
-
-		case DISPATCH_MACH_MESSAGE_SENT: {
-			// A message the channel sent on its own, such as the checkin. The
-			// kernel has taken its rights; the buffer still names them, so it
-			// must not be destroyed. Destroying it released the checkin's moved
-			// receive right again, which, when the server is in this same
-			// process, is now the server peer's port.
 		} break;
 
 		case DISPATCH_MACH_SIGTERM_RECEIVED: {
