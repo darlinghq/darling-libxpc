@@ -609,7 +609,7 @@ OS_OBJECT_USES_XREF_DISPOSE();
 
 	self.parentServer = nil;
 
-	if (this->suspension_count > 0) {
+	if (this->suspension_count > 0 && !atomic_load_explicit(&this->cancel_called, memory_order_acquire)) {
 		xpc_abort("last reference to a suspended connection was released");
 	}
 
@@ -691,6 +691,8 @@ OS_OBJECT_USES_XREF_DISPOSE();
 	pthread_mutex_init(&this->event_handler_lock, NULL);
 
 	this->suspension_count = 1;
+	this->initial_suspension_consumed = false;
+	atomic_init(&this->cancel_called, false);
 
 	xpc_genarr_connection_init(&this->server_peers, true, server_peer_array_item_dtor);
 
@@ -838,6 +840,15 @@ OS_OBJECT_USES_XREF_DISPOSE();
 	dispatch_mach_msg_t checkinMessage = NULL;
 	mach_port_t checkinPort = MACH_PORT_NULL;
 
+	if (atomic_load_explicit(&this->cancel_called, memory_order_acquire)) {
+		if (this->mach_ctx) {
+			dispatch_mach_connect(this->mach_ctx, MACH_PORT_NULL, MACH_PORT_NULL, NULL);
+			dispatch_mach_cancel(this->mach_ctx);
+		}
+		this->activated = true;
+		return;
+	}
+
 	if (this->is_listener && this->service_name) {
 		// named server
 		status = bootstrap_check_in(bootstrap_port, this->service_name, &this->recv_port);
@@ -930,8 +941,9 @@ invalid_out:
 	this->activated = true;
 }
 
-- (BOOL)activate
+- (BOOL)activateConsumingSuspension: (BOOL)consumeSuspension
 {
+	_os_object_retain_internal(self);
 	XPC_THIS_DECL(connection);
 
 	// read the value first
@@ -941,6 +953,7 @@ invalid_out:
 
 	if (activated) {
 		// we've already been activated
+		_os_object_release_internal(self);
 		return NO;
 	}
 
@@ -950,14 +963,38 @@ invalid_out:
 
 	// make sure we're still not activated
 	// someone else might have tried to acquire the lock for writing at the same time as us
+	BOOL first_attempt = NO;
 	if (!(activated = this->activated)) {
+		first_attempt = !this->initial_suspension_consumed;
+		this->initial_suspension_consumed = true;
+		if (consumeSuspension && first_attempt) {
+			// Consume the initial suspension before activateLocked enables the Mach channel,
+			// so concurrent event delivery or release cannot see it still pending. If the caller
+			// already suspended the connection, suspend the channel before connecting so it stays
+			// suspended until the matching resume.
+			if (![self decrementSuspensionCount]) {
+				if (this->mach_ctx) {
+					dispatch_suspend(this->mach_ctx);
+				}
+			}
+		}
+
 		// ok, now we're the only one activating
 		[self activateLocked];
 	}
 
 	pthread_rwlock_unlock(&this->activated_lock);
+	_os_object_release_internal(self);
 
-	return !activated;
+	// For resume (consumeSuspension == NO), only skip dispatch_resume on the first activation
+	// attempt that took over the initial suspension; a retry after a failed checkin where
+	// suspend was called in between still needs its balancing dispatch_resume.
+	return !activated && (consumeSuspension || first_attempt);
+}
+
+- (BOOL)activate
+{
+	return [self activateConsumingSuspension: NO];
 }
 
 - (BOOL)incrementSuspensionCount
@@ -984,35 +1021,49 @@ invalid_out:
 
 - (void)resume
 {
+	_os_object_retain_internal(self);
 	XPC_THIS_DECL(connection);
 
 	if (![self decrementSuspensionCount]) {
 		// still suspended
+		_os_object_release_internal(self);
 		return;
 	}
 
 	if (![self activate]) {
-		return dispatch_resume(this->mach_ctx);
+		if (this->mach_ctx) {
+			dispatch_resume(this->mach_ctx);
+		}
 	}
+	_os_object_release_internal(self);
 }
 
 - (void)suspend
 {
+	_os_object_retain_internal(self);
 	XPC_THIS_DECL(connection);
 
 	if (![self incrementSuspensionCount]) {
 		// we were already suspended
+		_os_object_release_internal(self);
 		return;
 	}
 
-	dispatch_suspend(this->mach_ctx);
+	if (this->mach_ctx) {
+		dispatch_suspend(this->mach_ctx);
+	}
+	_os_object_release_internal(self);
 }
 
 - (void)cancel
 {
+	_os_object_retain_internal(self);
 	XPC_THIS_DECL(connection);
-	this->suspension_count = 0;
-	dispatch_mach_cancel(this->mach_ctx);
+	atomic_store_explicit(&this->cancel_called, true, memory_order_release);
+	if (this->mach_ctx) {
+		dispatch_mach_cancel(this->mach_ctx);
+	}
+	_os_object_release_internal(self);
 }
 
 - (void)enqueueSendBarrier: (dispatch_block_t)barrier
@@ -1360,17 +1411,7 @@ void xpc_connection_set_privileged(xpc_connection_t xconn) {
 XPC_EXPORT
 void xpc_connection_activate(xpc_connection_t xconn) {
 	TO_OBJC_CHECKED(connection, xconn, conn) {
-		if ([conn activate]) {
-			// Activation takes over the initial suspension. If the caller suspended the connection before activating
-			// it, the connection stays suspended until the matching resume: suspend its channel now, so that the
-			// resume that brings the count to zero has a suspension to undo.
-			if (![conn decrementSuspensionCount]) {
-				struct xpc_connection_s* this = (struct xpc_connection_s*)conn;
-				if (this->mach_ctx) {
-					dispatch_suspend(this->mach_ctx);
-				}
-			}
-		}
+		[conn activateConsumingSuspension: YES];
 	}
 };
 

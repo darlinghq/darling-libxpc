@@ -79,6 +79,7 @@ struct xpc_connection_s {
 	//
 	pthread_rwlock_t activated_lock;
 	bool activated;
+	bool initial_suspension_consumed;
 	pthread_rwlock_t server_peers_lock;
 	xpc_genarr_connection_t server_peers;
 	pthread_rwlock_t remote_credentials_lock;
@@ -98,6 +99,7 @@ struct xpc_connection_s {
 	xpc_handler_t event_handler; // see event_handler_lock
 	xpc_finalizer_t finalizer;
 	atomic_intmax_t suspension_count;
+	atomic_bool cancel_called;
 	bool is_cancelled;
 	// set when the named service couldn't be looked up; the connection is invalid, not interrupted
 	bool lookup_failed;
@@ -174,6 +176,7 @@ struct xpc_connection_s {
  * @returns `YES` if the connection was activated as a result of this call, `NO` otherwise.
  */
 - (BOOL)activate;
+- (BOOL)activateConsumingSuspension: (BOOL)consumeSuspension;
 
 - (void)enqueueSendBarrier: (dispatch_block_t)barrier;
 
