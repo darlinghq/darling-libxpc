@@ -150,3 +150,12 @@ target_link_libraries(libxpc_test_activate_lifetime
 )
 
 install(TARGETS libxpc_test_activate_lifetime DESTINATION libexec/darling/usr/libexec)
+
+add_darling_executable(libxpc_test_missing_service_stress missing-service-stress.c)
+
+target_link_libraries(libxpc_test_missing_service_stress
+	xpc_static
+	objc
+)
+
+install(TARGETS libxpc_test_missing_service_stress DESTINATION libexec/darling/usr/libexec)
