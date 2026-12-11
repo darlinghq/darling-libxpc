@@ -26,6 +26,7 @@
 #include <pthread/pthread.h>
 #include <bootstrap.h>
 #include <xpc/serialization.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 #include <Block.h>
 #include <signal.h>
@@ -204,6 +205,14 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 		case DISPATCH_MACH_MESSAGE_RECEIVED: {
 			mach_msg_header_t* header = dispatch_mach_msg_get_msg(message, NULL);
 
+			// A connection whose last user reference was released (_xref_dispose) cannot
+			// form weak references (objc_storeWeak aborts when xref_cnt == 0).
+			if (!((BOOL (*)(id, SEL))objc_msgSend)(self, @selector(retainWeakReference))) {
+				xpc_log(connection, "connection %p disposed before message delivery", self);
+				mach_msg_destroy(header);
+				return;
+			}
+
 			if (this->is_listener) {
 				XPC_CLASS(deserializer)* deserializer = nil;
 				mach_port_t sendPort = MACH_PORT_NULL;
@@ -214,6 +223,7 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 				if (header->msgh_id != XPC_MSGH_ID_CHECKIN) {
 					xpc_log_fault(connection, "server connection received non-checkin message");
 					mach_msg_destroy(header);
+					xpc_release(self);
 					return;
 				}
 
@@ -233,6 +243,7 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 				if (!MACH_PORT_VALID(receivePort) || sendPort == MACH_PORT_NULL) {
 					xpc_log(connection, "peer died before their checkin message went through");
 					mach_msg_destroy(header);
+					xpc_release(self);
 					return;
 				}
 
@@ -252,6 +263,7 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 				[self addServerPeer: serverPeer]; // takes ownership of the server peer connection
 
 				call_event_handler(self, serverPeer);
+				xpc_release(self);
 			} else {
 				XPC_CLASS(dictionary)* dict = nil;
 				audit_token_t* token = NULL;
@@ -259,6 +271,7 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 				if (header->msgh_id != XPC_MSGH_ID_MESSAGE) {
 					xpc_log_fault(connection, "peer connection received non-normal message in normal event handler");
 					mach_msg_destroy(header);
+					xpc_release(self);
 					return;
 				}
 
@@ -276,6 +289,7 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 				}
 
 				call_event_handler(self, dict);
+				xpc_release(self);
 			}
 		} break;
 
@@ -424,6 +438,7 @@ static void dmxh_async_reply_handler(void* self_context, dispatch_mach_reason_t 
 	mach_msg_header_t* header = dispatch_mach_msg_get_msg(message, NULL);
 	mach_port_t localPort = header->msgh_local_port;
 	audit_token_t* token = NULL;
+	BOOL retainedForReply = NO;
 
 	xpc_log_debug(connection, "connection %p: async reply handler got event %lu (%s)\n", self, reason, reason_to_string(reason));
 
@@ -457,7 +472,10 @@ static void dmxh_async_reply_handler(void* self_context, dispatch_mach_reason_t 
 			// black-box observation on macOS 26.7.3 (tier 2): in-process anonymous listener and client, the reply given to
 			// a reply handler and the result of xpc_connection_send_message_with_reply_sync both report the client
 			// connection. Test: test/reply-remote-connection.c
-			reply.associatedConnection = self;
+			retainedForReply = ((BOOL (*)(id, SEL))objc_msgSend)(self, @selector(retainWeakReference));
+			if (retainedForReply) {
+				reply.associatedConnection = self;
+			}
 			result = reply;
 			// `header` is no longer valid
 		} break;
@@ -479,6 +497,9 @@ static void dmxh_async_reply_handler(void* self_context, dispatch_mach_reason_t 
 
 handle_it:
 	context->handler(result);
+	if (retainedForReply) {
+		xpc_release(self);
+	}
 
 	xpc_connection_reply_context_destroy(context);
 
