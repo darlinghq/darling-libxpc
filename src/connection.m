@@ -1269,6 +1269,11 @@ invalid_out:
 		}
 	}
 
+	audit_token_t* token = xpc_mach_msg_audit_token(header);
+	if (token) {
+		[self setRemoteCredentials: token];
+	}
+
 	@autoreleasepool {
 		// give it its own autoreleasepool to reduce memory usage
 		// (to ensure that the serializer from before is released)
