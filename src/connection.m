@@ -30,6 +30,8 @@
 #include <Block.h>
 #include <signal.h>
 #include <bootstrap_priv.h>
+#include <string.h>
+#include <stdlib.h>
 
 XPC_CLASS_SYMBOL_DECL(connection);
 
@@ -673,6 +675,8 @@ OS_OBJECT_USES_XREF_DISPOSE();
 
 	xpc_log_debug(connection, "connection %p: got dealloc'ed", this);
 
+	free(this->service_name);
+
 	pthread_rwlock_destroy(&this->activated_lock);
 	pthread_rwlock_destroy(&this->server_peers_lock);
 	pthread_rwlock_destroy(&this->remote_credentials_lock);
@@ -748,7 +752,13 @@ OS_OBJECT_USES_XREF_DISPOSE();
 		[self initCommon: queue];
 
 		this->is_listener = asServer;
-		this->service_name = serviceName;
+		if (serviceName && !(this->service_name = strdup(serviceName))) {
+			// No Mach channel exists yet to balance the internal reference from initCommon.
+			this->suspension_count = 0;
+			_os_object_release_internal(self);
+			[self release];
+			return nil;
+		}
 		this->mach_ctx = dispatch_mach_create_4libxpc((asServer ? "org.darlinghq.libxpc.server" : "org.darlinghq.libxpc.client"), queue, self, dispatch_mach_handler);
 	}
 	return self;
