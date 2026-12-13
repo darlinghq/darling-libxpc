@@ -20,7 +20,7 @@
 	} \
 } while (0)
 
-static bool protectionIsReadOnly(void *address, size_t length)
+static bool checkRegion(void *address, vm_prot_t current)
 {
 	mach_vm_address_t location = (uintptr_t)address;
 	mach_vm_size_t size = 0;
@@ -31,15 +31,31 @@ static bool protectionIsReadOnly(void *address, size_t length)
 	                                     (vm_region_info_t)&info, &count, &name);
 	if (MACH_PORT_VALID(name))
 		mach_port_deallocate(mach_task_self(), name);
-	kern_return_t upgrade = mach_vm_protect(mach_task_self(), (uintptr_t)address, length, FALSE,
-	                                       VM_PROT_READ | VM_PROT_WRITE);
-	bool readonly = status == KERN_SUCCESS && location == (uintptr_t)address &&
-	                info.protection == VM_PROT_READ && info.max_protection == VM_PROT_READ &&
-	                upgrade == KERN_PROTECTION_FAILURE;
-	if (!readonly)
-		fprintf(stderr, "read-only mapping: region=%d protection=%d maximum=%d write upgrade=%d\n",
-		        status, info.protection, info.max_protection, upgrade);
-	return readonly;
+	bool valid = status == KERN_SUCCESS && location == (uintptr_t)address &&
+	             info.protection == current && info.max_protection == VM_PROT_READ;
+	if (!valid)
+		fprintf(stderr, "read-only mapping: region=%d protection=%d expected=%d maximum=%d\n",
+		        status, info.protection, current, info.max_protection);
+	return valid;
+}
+
+static bool protectionIsReadOnly(void *address, size_t length)
+{
+	const mach_vm_address_t location = (uintptr_t)address;
+	const mach_port_t task = mach_task_self();
+	const bool initial = checkRegion(address, VM_PROT_READ);
+	const kern_return_t write = mach_vm_protect(task, location, length, FALSE, VM_PROT_READ | VM_PROT_WRITE);
+	const kern_return_t execute = mach_vm_protect(task, location, length, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
+	const kern_return_t lower = mach_vm_protect(task, location, length, FALSE, VM_PROT_NONE);
+	const bool inaccessible = lower == KERN_SUCCESS && checkRegion(address, VM_PROT_NONE);
+	const kern_return_t restore = mach_vm_protect(task, location, length, FALSE, VM_PROT_READ);
+	const bool restored = restore == KERN_SUCCESS && checkRegion(address, VM_PROT_READ);
+	if (write != KERN_PROTECTION_FAILURE || execute != KERN_PROTECTION_FAILURE)
+		fprintf(stderr, "read-only mapping: write upgrade=%d execute upgrade=%d\n", write, execute);
+	if (lower != KERN_SUCCESS || restore != KERN_SUCCESS)
+		fprintf(stderr, "read-only mapping: remove read=%d restore read=%d\n", lower, restore);
+	return initial && inaccessible && restored &&
+	       write == KERN_PROTECTION_FAILURE && execute == KERN_PROTECTION_FAILURE;
 }
 
 int main(void)
