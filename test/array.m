@@ -43,6 +43,25 @@ CTEST(array, create_empty) {
 	xpc_release(array);
 };
 
+CTEST(array, create_empty_convenience) {
+	xpc_object_t first = xpc_array_create_empty();
+	xpc_object_t second = xpc_array_create_empty();
+	ASSERT_NOT_NULL(first);
+	ASSERT_NOT_NULL(second);
+	ASSERT_EQUAL_U(0, xpc_array_get_count(first));
+	ASSERT_EQUAL_U(0, xpc_array_get_count(second));
+
+	xpc_object_t value = xpc_int64_create(42);
+	xpc_array_append_value(first, value);
+	xpc_release(value);
+	ASSERT_EQUAL_U(1, xpc_array_get_count(first));
+	ASSERT_EQUAL(42, xpc_array_get_int64(first, 0));
+	ASSERT_EQUAL_U(0, xpc_array_get_count(second));
+
+	xpc_release(first);
+	xpc_release(second);
+};
+
 CTEST(array, create_nonempty) {
 	xpc_object_t objects[OBJECT_COUNT];
 	create_objects(objects, OBJECT_COUNT);
