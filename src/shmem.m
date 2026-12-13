@@ -68,7 +68,7 @@ XPC_CLASS_HEADER(shmem);
 	mach_port_t port;
 	if (![deserializer readU32: &type] || type != XPC_SERIAL_TYPE_SHMEM ||
 	    ![deserializer readU64: &length] || length == 0 || length > SIZE_MAX ||
-	    ![deserializer readPort: &port type: MACH_MSG_TYPE_PORT_SEND])
+	    ![deserializer readPort: &port type: MACH_MSG_TYPE_PORT_SEND] || !MACH_PORT_VALID(port))
 		return nil;
 
 	XPC_CLASS(shmem)* object = [[self alloc] initWithMemoryEntry: port length: (size_t)length];
