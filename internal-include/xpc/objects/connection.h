@@ -120,6 +120,9 @@ struct xpc_connection_s {
 	// immutable most of the time and can be treated as such.
 	// only mutated when the connection is (re)activated
 	mach_port_t send_port;
+
+	// First terminal cause, atomically published and retained until deallocation.
+	char* invalidation_reason;
 };
 
 @interface XPC_CLASS_INTERFACE(connection)
