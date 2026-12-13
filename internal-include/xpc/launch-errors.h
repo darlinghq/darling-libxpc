@@ -1,0 +1,13 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Lubos Dolezel
+ */
+
+#ifndef DARLING_XPC_LAUNCH_ERRORS_H
+#define DARLING_XPC_LAUNCH_ERRORS_H
+
+enum {
+	XPC_LAUNCH_ERROR_ROUTINE_UNAVAILABLE = 116,
+	XPC_LAUNCH_ERROR_MISSING_ENTITLEMENT = 144,
+};
+
+#endif

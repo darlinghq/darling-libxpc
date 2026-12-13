@@ -21,6 +21,9 @@
 #import <launch.h>
 #import <xpc/util.h>
 #import <xpc/private.h>
+#import <xpc/launchd.h>
+#import <xpc/launch-errors.h>
+#include <errno.h>
 
 //
 // private C API
@@ -37,6 +40,26 @@ xpc_object_t _launch_msg2(xpc_object_t request, int type, uint64_t handle) {
 	xpc_stub();
 	return NULL;
 };
+
+XPC_EXPORT
+int _launch_service_stats_copy_impl(const char* monitor, uint32_t capacity, void* result, uint32_t version) {
+	if (!monitor || !result || version < 2 || version > 6)
+		return EINVAL;
+
+	// An entitlement failure leaves the versioned result untouched.
+	// Verified with unentitled callers on macOS 26.7.3 in launch-service-stats-denied.c.
+	xpc_object_t value = xpc_copy_entitlement_for_self("com.apple.private.xpc.launchd.service-stats");
+	bool permitted = value && xpc_get_type(value) == XPC_TYPE_BOOL && xpc_bool_get_value(value);
+	if (value)
+		xpc_release(value);
+	if (!permitted)
+		return XPC_LAUNCH_ERROR_MISSING_ENTITLEMENT;
+
+	// Privileged records require a launchd collector. The client never
+	// reports a successful empty result when the collector is unavailable.
+	(void)capacity;
+	return XPC_LAUNCH_ERROR_ROUTINE_UNAVAILABLE;
+}
 
 XPC_EXPORT
 int _launch_service_stats_copy_4ppse_impl(struct some_launch_service_stats_struct* launch_service_stats, int type) {
