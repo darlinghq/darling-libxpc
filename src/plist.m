@@ -291,39 +291,26 @@ XPC_CLASS_HEADER(plist_xml_element);
 	switch (this->type) {
 		case xpc_plist_xml_element_type_data: {
 			XPC_CLASS(string)* string = XPC_CAST(string, this->object);
-			dispatch_data_t temp = NULL;
-			dispatch_data_t dispatchData = NULL;
-			XPC_CLASS(data)* xpcData = nil;
-
-			temp = dispatch_data_create(string.CString, string.byteLength, NULL, DISPATCH_DATA_DESTRUCTOR_NONE);
-			if (!temp) {
-				goto data_error;
+			dispatch_data_t input = dispatch_data_create(string.CString, string.byteLength, NULL, DISPATCH_DATA_DESTRUCTOR_NONE);
+			if (!input) {
+				return;
 			}
 
-			dispatchData = dispatch_data_create_with_transform(temp, DISPATCH_DATA_FORMAT_TYPE_BASE64, DISPATCH_DATA_FORMAT_TYPE_NONE);
-			if (!dispatchData) {
-				goto data_error;
+			dispatch_data_t decoded = dispatch_data_create_with_transform(input, DISPATCH_DATA_FORMAT_TYPE_BASE64, DISPATCH_DATA_FORMAT_TYPE_NONE);
+			dispatch_release(input);
+			if (!decoded) {
+				return;
 			}
 
-			xpcData = [[XPC_CLASS(data) alloc] initWithDispatchData: dispatchData];
-			if (!xpcData) {
-				goto data_error;
+			XPC_CLASS(data)* data = [[XPC_CLASS(data) alloc] initWithDispatchData: decoded];
+			dispatch_release(decoded);
+			if (!data) {
+				return;
 			}
 
 			[this->object release];
-			this->object = [xpcData retain];
-
-		data_out:
-			[temp release];
-			[dispatchData release];
-			[xpcData release];
+			this->object = data;
 			goto handover_to_parent;
-
-		data_error:
-			[temp release];
-			[dispatchData release];
-			[xpcData release];
-			return;
 		} break;
 
 		case xpc_plist_xml_element_type_date: {
