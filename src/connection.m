@@ -904,13 +904,15 @@ OS_OBJECT_USES_XREF_DISPOSE();
 	} else if (this->service_name) {
 		// client for named server
 		xpc_bundle_services_register_loaded();
+		uint64_t lookup_flags = this->requires_privileged_service
+			? BOOTSTRAP_PRIVILEGED_SERVER | BOOTSTRAP_STRICT_LOOKUP : 0;
 		if (this->has_instance) {
 			// launchd starts a process for each instance of a service that
 			// declares multiple instances, and gives the same one to all
 			// lookups of an instance.
-			status = bootstrap_look_up3(bootstrap_port, this->service_name, &this->checkin_port, 0, this->instance, BOOTSTRAP_SPECIFIC_INSTANCE);
+			status = bootstrap_look_up3(bootstrap_port, this->service_name, &this->checkin_port, 0, this->instance, lookup_flags | BOOTSTRAP_SPECIFIC_INSTANCE);
 		} else {
-			status = bootstrap_look_up(bootstrap_port, this->service_name, &this->checkin_port);
+			status = bootstrap_look_up2(bootstrap_port, this->service_name, &this->checkin_port, 0, lookup_flags);
 		}
 		if (status != KERN_SUCCESS) {
 			xpc_log_error(connection, "failed to lookup service with name \"%s\"", this->service_name);
@@ -1302,7 +1304,12 @@ xpc_connection_t xpc_connection_create_mach_service(const char* name, dispatch_q
 	if (flags & XPC_CONNECTION_MACH_SERVICE_LISTENER) {
 		return xpc_connection_create_listener(name, targetq);
 	} else {
-		return [[XPC_CLASS(connection) alloc] initAsClientForService: name queue: targetq];
+		xpc_connection_t connection = [[XPC_CLASS(connection) alloc] initAsClientForService: name queue: targetq];
+		if (connection) {
+			struct xpc_connection_s* storage = (struct xpc_connection_s*)connection;
+			storage->requires_privileged_service = (flags & XPC_CONNECTION_MACH_SERVICE_PRIVILEGED) != 0;
+		}
+		return connection;
 	}
 };
 

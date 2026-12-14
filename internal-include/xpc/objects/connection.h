@@ -112,6 +112,9 @@ struct xpc_connection_s {
 	bool has_instance;
 	uuid_t instance;
 
+	// Set at creation and preserved across reconnects.
+	bool requires_privileged_service;
+
 	//
 	// other
 	// (each one has it's own explaination)
