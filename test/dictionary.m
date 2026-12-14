@@ -143,3 +143,22 @@ CTEST2(dictionary, apply) {
 //
 // if the basic API works, everything should work
 // (all the getters and setters use the basic API to do their stuff)
+
+CTEST(dictionary, remote_reply_token_is_connection_scoped) {
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	ASSERT_NOT_NULL(request);
+	_xpc_dictionary_set_remote_reply_token(request, 5, 23);
+	ASSERT_EQUAL_U(0, xpc_dictionary_get_count(request));
+	xpc_object_t reply = xpc_dictionary_create_reply(request);
+	ASSERT_NOT_NULL(reply);
+	ASSERT_NULL(xpc_dictionary_create_reply(request));
+	ASSERT_EQUAL_U(0, xpc_dictionary_get_count(reply));
+
+	uint64_t identifier = 0;
+	ASSERT_FALSE(_xpc_dictionary_take_remote_reply_token(reply, 7, &identifier));
+	ASSERT_TRUE(_xpc_dictionary_take_remote_reply_token(reply, 5, &identifier));
+	ASSERT_EQUAL_U(23, identifier);
+	ASSERT_FALSE(_xpc_dictionary_take_remote_reply_token(reply, 5, &identifier));
+	xpc_release(reply);
+	xpc_release(request);
+};
