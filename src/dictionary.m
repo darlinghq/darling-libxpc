@@ -471,20 +471,24 @@ xpc_object_t xpc_dictionary_create_reply(xpc_object_t xorig) {
 	TO_OBJC_CHECKED(dictionary, xorig, orig) {
 		XPC_CLASS(dictionary)* dict = NULL;
 
-		if (!orig.expectsReply) {
-			return NULL;
+		@synchronized (orig) {
+			if (!orig.expectsReply) {
+				return NULL;
+			}
+
+			dict = [XPC_CLASS(dictionary) new];
+			if (!dict) {
+				return NULL;
+			}
+
+			dict.outgoingPort = orig.incomingPort;
+			orig.incomingPort = MACH_PORT_NULL;
+
+			// xpc_dictionary_get_remote_connection also reports the peer on the reply.
+			dict.associatedConnection = orig.associatedConnection;
+
+			return dict;
 		}
-
-		dict = [XPC_CLASS(dictionary) new];
-
-		dict.outgoingPort = orig.incomingPort;
-		orig.incomingPort = MACH_PORT_NULL;
-
-		// the reply is addressed through the connection the request arrived on
-		// (xpc_dictionary_get_remote_connection works on a reply, as on a received message)
-		dict.associatedConnection = orig.associatedConnection;
-
-		return dict;
 	}
 	return NULL;
 };
