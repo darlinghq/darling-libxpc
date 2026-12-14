@@ -92,6 +92,10 @@ xpc_object_t xpc_array_get_dictionary(xpc_object_t xarray, size_t index);
 
 xpc_object_t _xpc_dictionary_create_reply_with_port(mach_port_t port);
 
+/* Connection-scoped metadata for RemoteXPC request and reply dictionaries. */
+void _xpc_dictionary_set_remote_reply_token(xpc_object_t dictionary, uint64_t connection, uint64_t identifier);
+bool _xpc_dictionary_take_remote_reply_token(xpc_object_t dictionary, uint64_t connection, uint64_t *identifier);
+
 mach_msg_id_t _xpc_dictionary_extract_reply_msg_id(xpc_object_t xdict);
 
 mach_port_t _xpc_dictionary_extract_reply_port(xpc_object_t xdict);

@@ -471,6 +471,20 @@ xpc_object_t xpc_dictionary_create_reply(xpc_object_t xorig) {
 	TO_OBJC_CHECKED(dictionary, xorig, orig) {
 		XPC_CLASS(dictionary)* dict = NULL;
 
+		struct xpc_dictionary_s* request = (struct xpc_dictionary_s*)orig;
+		if (request->remote_connection_token && !request->remote_reply) {
+			dict = [XPC_CLASS(dictionary) new];
+			if (!dict) {
+				return NULL;
+			}
+			struct xpc_dictionary_s* reply = (struct xpc_dictionary_s*)dict;
+			reply->remote_connection_token = request->remote_connection_token;
+			reply->remote_message_id = request->remote_message_id;
+			reply->remote_reply = true;
+			request->remote_connection_token = 0;
+			return dict;
+		}
+
 		if (!orig.expectsReply) {
 			return NULL;
 		}
@@ -488,6 +502,29 @@ xpc_object_t xpc_dictionary_create_reply(xpc_object_t xorig) {
 	}
 	return NULL;
 };
+
+XPC_EXPORT
+void _xpc_dictionary_set_remote_reply_token(xpc_object_t dictionary, uint64_t connection, uint64_t identifier) {
+	TO_OBJC_CHECKED(dictionary, dictionary, object) {
+		struct xpc_dictionary_s* request = (struct xpc_dictionary_s*)object;
+		request->remote_connection_token = connection;
+		request->remote_message_id = identifier;
+		request->remote_reply = false;
+	}
+}
+
+XPC_EXPORT
+bool _xpc_dictionary_take_remote_reply_token(xpc_object_t dictionary, uint64_t connection, uint64_t *identifier) {
+	TO_OBJC_CHECKED(dictionary, dictionary, object) {
+		struct xpc_dictionary_s* reply = (struct xpc_dictionary_s*)object;
+		if (reply->remote_reply && connection && reply->remote_connection_token == connection) {
+			*identifier = reply->remote_message_id;
+			reply->remote_connection_token = 0;
+			return true;
+		}
+	}
+	return false;
+}
 
 XPC_EXPORT
 void xpc_dictionary_set_value(xpc_object_t xdict, const char* key, xpc_object_t value) {
