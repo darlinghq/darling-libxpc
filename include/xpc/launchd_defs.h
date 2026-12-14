@@ -44,6 +44,30 @@ typedef enum {
         XPC_PROCESS_ADD_SERVICES_DIRECTORY
 } xpc_jetsam_t;
 
+enum xpc_launch_service_stats_routine {
+        XPC_LAUNCH_SERVICE_STATS_COPY = 902,
+        XPC_LAUNCH_SERVICE_STATS_ENABLE = 905,
+        XPC_LAUNCH_SERVICE_STATS_DISABLE = 906,
+};
+
+#define XPC_LAUNCH_SERVICE_STATS_ENTITLEMENT "com.apple.private.xpc.launchd.service-stats"
+#define XPC_LAUNCH_SERVICE_STATS_MONITOR "monitor_id"
+#define XPC_LAUNCH_SERVICE_STATS_CAPACITY "capacity"
+#define XPC_LAUNCH_SERVICE_STATS_VERSION "version"
+#define XPC_LAUNCH_SERVICE_STATS_RECORDS "records"
+#define XPC_LAUNCH_SERVICE_STATS_LABELS "labels"
+#define XPC_LAUNCH_SERVICE_STATS_DROPPED "dropped_count"
+#define XPC_LAUNCH_SERVICE_STATS_LABEL_INDEX "label_idx"
+#define XPC_LAUNCH_SERVICE_STATS_SPAWN_TIME "spawn_timestamp"
+#define XPC_LAUNCH_SERVICE_STATS_EXIT_TIME "exit_timestamp"
+#define XPC_LAUNCH_SERVICE_STATS_EXIT_NAMESPACE "exit_reason_namespace"
+#define XPC_LAUNCH_SERVICE_STATS_EXIT_CODE "exit_reason_code"
+#define XPC_LAUNCH_SERVICE_STATS_TIME_TO_RELAUNCH "last_ttr"
+
+enum xpc_launch_service_stats_status {
+        XPC_LAUNCH_SERVICE_STATS_DENIED = 144,
+};
+
 typedef enum {
         XPC_EVENT_PUBLISHER_ACTION_ADD,
         XPC_EVENT_PUBLISHER_ACTION_REMOVE,
