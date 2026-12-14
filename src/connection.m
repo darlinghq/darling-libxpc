@@ -39,6 +39,17 @@ XPC_GENARR_BLOCKS_DEF(connection, XPC_CLASS(connection)*, /* non-static */);
 
 XPC_LOGGER_DEF(connection);
 
+// QUIRK: simulator-to-host connections use the same check-in as ordinary
+// connections, but use a different serialization magic on both ends. The
+// listener's setting also applies to newly accepted peers. Observed with a
+// raw Mach receiver and anonymous XPC connections on macOS 26.7.3 (tier 2).
+// Test: test/sim2host-roundtrip.c.
+static uint32_t connection_message_magic(struct xpc_connection_s* connection)
+{
+	return atomic_load_explicit(&connection->sim2host, memory_order_relaxed)
+		? XPC_SERIAL_SIM2HOST_MAGIC : XPC_SERIAL_MAGIC;
+}
+
 static const char* reason_map[] = {
 	"first (invalid)",
 	"connected",
@@ -269,7 +280,10 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 				}
 
 				[message retain]; // because the deserializer consumes a reference on the message
-				dict = [XPC_CLASS(deserializer) process: message];
+				dict = [XPC_CLASS(deserializer) process: message magic: connection_message_magic(this)];
+				if (!dict) {
+					return;
+				}
 				dict.associatedConnection = self;
 				if (token) {
 					[dict setAssociatedAuditToken: token];
@@ -448,7 +462,7 @@ static void dmxh_async_reply_handler(void* self_context, dispatch_mach_reason_t 
 			}
 
 			[message retain]; // because the deserializer consumes a reference on the message
-			XPC_CLASS(dictionary)* reply = [XPC_CLASS(deserializer) process: message];
+			XPC_CLASS(dictionary)* reply = [XPC_CLASS(deserializer) process: message magic: connection_message_magic(this)];
 			if (!reply) {
 				xpc_abort("failed to deserialize reply");
 			}
@@ -718,6 +732,7 @@ OS_OBJECT_USES_XREF_DISPOSE();
 	self.targetQueue = targetQueue;
 
 	this->suspension_count = 1;
+	atomic_init(&this->sim2host, false);
 	this->initial_suspension_consumed = false;
 	atomic_init(&this->cancel_called, false);
 
@@ -838,6 +853,9 @@ OS_OBJECT_USES_XREF_DISPOSE();
 		[self initCommon: NULL];
 
 		self.parentServer = server;
+		atomic_store_explicit(&this->sim2host,
+			atomic_load_explicit(&((struct xpc_connection_s*)server)->sim2host, memory_order_relaxed),
+			memory_order_relaxed);
 
 		this->is_server_peer = true;
 		this->mach_ctx = dispatch_mach_create_4libxpc("org.darlinghq.libxpc.server-peer", NULL, self, dispatch_mach_handler);
@@ -1130,7 +1148,7 @@ invalid_out:
 		if (!this->mach_ctx || atomic_load_explicit(&this->lookup_failed, memory_order_acquire)) {
 			return;
 		}
-		XPC_CLASS(serializer)* serializer = [XPC_CLASS(serializer) serializer];
+		XPC_CLASS(serializer)* serializer = [XPC_CLASS(serializer) serializerWithMagic: connection_message_magic(this)];
 		dispatch_mach_msg_t message = NULL;
 		dispatch_mach_reason_t sendResult = 0;
 		mach_error_t sendError = ERR_SUCCESS;
@@ -1169,7 +1187,7 @@ invalid_out:
 			}
 			return;
 		}
-		XPC_CLASS(serializer)* serializer = [XPC_CLASS(serializer) serializer];
+		XPC_CLASS(serializer)* serializer = [XPC_CLASS(serializer) serializerWithMagic: connection_message_magic(this)];
 		xpc_connection_reply_context_t* context = NULL;
 		dispatch_mach_msg_t message = NULL;
 		mach_port_t replyPort = xpc_mach_port_create_receive();
@@ -1217,7 +1235,7 @@ invalid_out:
 	}
 
 	@autoreleasepool {
-		XPC_CLASS(serializer)* serializer = [XPC_CLASS(serializer) serializer];
+		XPC_CLASS(serializer)* serializer = [XPC_CLASS(serializer) serializerWithMagic: connection_message_magic(this)];
 		dispatch_mach_msg_t message = NULL;
 		dispatch_mach_reason_t sendResult = 0;
 		mach_error_t sendError = ERR_SUCCESS;
@@ -1262,7 +1280,7 @@ invalid_out:
 	@autoreleasepool {
 		// give it its own autoreleasepool to reduce memory usage
 		// (to ensure that the serializer from before is released)
-		result = [[XPC_CLASS(deserializer) process: reply] retain];
+		result = [[XPC_CLASS(deserializer) process: reply magic: connection_message_magic(this)] retain];
 		// QUIRK: see dmxh_async_reply_handler
 		result.associatedConnection = self;
 	}
@@ -1537,7 +1555,10 @@ xpc_connection_t xpc_connection_create_listener(const char* name, dispatch_queue
 
 XPC_EXPORT
 void xpc_connection_enable_sim2host_4sim(xpc_connection_t xconn) {
-	xpc_stub();
+	TO_OBJC_CHECKED(connection, xconn, conn) {
+		struct xpc_connection_s* this = (struct xpc_connection_s*)conn;
+		atomic_store_explicit(&this->sim2host, true, memory_order_relaxed);
+	}
 };
 
 XPC_EXPORT

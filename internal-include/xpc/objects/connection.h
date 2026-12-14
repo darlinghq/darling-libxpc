@@ -102,6 +102,7 @@ struct xpc_connection_s {
 	xpc_handler_t event_handler; // see event_handler_lock
 	xpc_finalizer_t finalizer;
 	atomic_intmax_t suspension_count;
+	atomic_bool sim2host;
 	atomic_bool cancel_called;
 	bool is_cancelled;
 	// set when the named service couldn't be looked up; the connection is invalid, not interrupted

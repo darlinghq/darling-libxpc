@@ -141,6 +141,11 @@ XPC_CLASS_HEADER(serializer);
 
 - (instancetype)init
 {
+	return [self initWithMagic: XPC_SERIAL_MAGIC];
+}
+
+- (instancetype)initWithMagic: (uint32_t)magic
+{
 	if (self = [self initWithoutHeader]) {
 		XPC_THIS_DECL(serializer);
 
@@ -149,7 +154,7 @@ XPC_CLASS_HEADER(serializer);
 			return nil;
 		}
 
-		if (![self writeU32: XPC_SERIAL_MAGIC]) {
+		if (![self writeU32: magic]) {
 			[self release];
 			return nil;
 		}
@@ -409,6 +414,11 @@ error_out:
 	return [[[self class] new] autorelease];
 }
 
++ (instancetype)serializerWithMagic: (uint32_t)magic
+{
+	return [[[[self class] alloc] initWithMagic: magic] autorelease];
+}
+
 @end
 
 OS_OBJECT_NONLAZY_CLASS
@@ -455,6 +465,11 @@ XPC_CLASS_HEADER(deserializer);
 
 - (instancetype)initWithMessage: (dispatch_mach_msg_t)message
 {
+	return [self initWithMessage: message magic: XPC_SERIAL_MAGIC];
+}
+
+- (instancetype)initWithMessage: (dispatch_mach_msg_t)message magic: (uint32_t)expectedMagic
+{
 	if (self = [self initWithoutHeaderWithMessage: message]) {
 		uint32_t magic = 0;
 		uint32_t version = 0;
@@ -464,7 +479,7 @@ XPC_CLASS_HEADER(deserializer);
 			[self release];
 			return nil;
 		}
-		if (magic != XPC_SERIAL_MAGIC) {
+		if (magic != expectedMagic) {
 			[self release];
 			return nil;
 		}
@@ -777,7 +792,12 @@ error_out:
 
 + (XPC_CLASS(dictionary)*)process: (dispatch_mach_msg_t)message
 {
-	XPC_CLASS(deserializer)* deserializer = [[[self class] alloc] initWithMessage: message];
+	return [self process: message magic: XPC_SERIAL_MAGIC];
+}
+
++ (XPC_CLASS(dictionary)*)process: (dispatch_mach_msg_t)message magic: (uint32_t)magic
+{
+	XPC_CLASS(deserializer)* deserializer = [[[self class] alloc] initWithMessage: message magic: magic];
 	XPC_CLASS(dictionary)* dict = nil;
 
 	if (!deserializer) {
