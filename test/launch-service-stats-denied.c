@@ -12,14 +12,24 @@
 int main(void)
 {
 	int (*copy)(const char *, uint32_t, void *, uint32_t) = dlsym(RTLD_DEFAULT, "_launch_service_stats_copy_impl");
+	int (*enable)(const char *, uint32_t) = dlsym(RTLD_DEFAULT, "launch_service_stats_enable");
+	int (*disable)(const char *) = dlsym(RTLD_DEFAULT, "launch_service_stats_disable");
 	const char *(*errorString)(int) = dlsym(RTLD_DEFAULT, "xpc_strerror");
 
-	if (!copy || !errorString) {
+	if (!copy || !enable || !disable || !errorString) {
 		fputs("Launch-service statistics entry points unavailable\n", stderr);
 		return 1;
 	}
 
 	const char *monitors[] = { "org.darling.probe.launch-stats", "com.apple.cfprefsd.xpc.daemon" };
+	for (unsigned i = 0; i < sizeof(monitors) / sizeof(monitors[0]); ++i) {
+		int enableStatus = enable(monitors[i], 25);
+		int disableStatus = disable(monitors[i]);
+		if (enableStatus != 144 || disableStatus != 144) {
+			fprintf(stderr, "Monitor operations returned %d and %d\n", enableStatus, disableStatus);
+			return 1;
+		}
+	}
 	for (uint32_t version = 2; version <= 6; ++version) {
 		for (unsigned i = 0; i < sizeof(monitors) / sizeof(monitors[0]); ++i) {
 			uint64_t result[4], expected[4];
