@@ -166,3 +166,20 @@ install(TARGETS libxpc_test_service_name_ownership DESTINATION libexec/darling/u
 add_darling_executable(libxpc_test_sync_audit_token sync-audit-token.c)
 target_link_libraries(libxpc_test_sync_audit_token xpc_static objc)
 install(TARGETS libxpc_test_sync_audit_token DESTINATION libexec/darling/usr/libexec)
+add_darling_executable(libxpc_test_connection_cancel_checkin_race connection-cancel-checkin-race.c)
+
+target_link_libraries(libxpc_test_connection_cancel_checkin_race
+	xpc_static
+	objc
+)
+
+install(TARGETS libxpc_test_connection_cancel_checkin_race DESTINATION libexec/darling/usr/libexec)
+
+add_darling_executable(libxpc_test_connection_cancel_queued_checkin connection-cancel-queued-checkin.c)
+
+target_link_libraries(libxpc_test_connection_cancel_queued_checkin
+	xpc_static
+	objc
+)
+
+install(TARGETS libxpc_test_connection_cancel_queued_checkin DESTINATION libexec/darling/usr/libexec)

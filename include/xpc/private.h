@@ -92,6 +92,10 @@ xpc_object_t xpc_array_get_dictionary(xpc_object_t xarray, size_t index);
 
 xpc_object_t _xpc_dictionary_create_reply_with_port(mach_port_t port);
 
+/* Connection-scoped metadata for RemoteXPC request and reply dictionaries. */
+void _xpc_dictionary_set_remote_reply_token(xpc_object_t dictionary, uint64_t connection, uint64_t identifier);
+bool _xpc_dictionary_take_remote_reply_token(xpc_object_t dictionary, uint64_t connection, uint64_t *identifier);
+
 mach_msg_id_t _xpc_dictionary_extract_reply_msg_id(xpc_object_t xdict);
 
 mach_port_t _xpc_dictionary_extract_reply_port(xpc_object_t xdict);
@@ -144,6 +148,7 @@ const char* xpc_type_get_name(xpc_type_t xtype);
 
 #if !DARLING_NO_LIBDISPATCH
 xpc_connection_t xpc_connection_create_listener(const char* name, dispatch_queue_t queue);
+void xpc_handle_subservice(const char* name, xpc_connection_handler_t handler);
 #endif /* !DARLING_NO_LIBDISPATCH */
 
 XPC_EXPORT int xpc_event_publisher_fire_noboost(xpc_event_publisher_t xpub, uint64_t token, xpc_object_t details);

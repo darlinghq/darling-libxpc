@@ -54,7 +54,7 @@ XPC_CLASS_HEADER(endpoint);
 
 - (instancetype)initWithConnection: (XPC_CLASS(connection)*)connection
 {
-	return [self initWithPort: connection.sendPort];
+	return [self initWithPortNoCopy: [connection copyEndpointPort]];
 }
 
 - (instancetype)initWithPort: (mach_port_t)port
