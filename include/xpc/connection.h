@@ -44,6 +44,8 @@ typedef void (*xpc_finalizer_t)(void *value);
 
 void xpc_connection_activate(xpc_connection_t connection);
 void xpc_connection_cancel(xpc_connection_t connection);
+// The caller owns the returned description; free it with free().
+XPC_EXPORT char* xpc_connection_copy_invalidation_reason(xpc_connection_t connection);
 #if !DARLING_NO_LIBDISPATCH
 xpc_connection_t xpc_connection_create(const char *name, dispatch_queue_t targetq);
 #endif /* !DARLING_NO_LIBDISPATCH */

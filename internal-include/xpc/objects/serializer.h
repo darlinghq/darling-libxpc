@@ -59,6 +59,7 @@ struct xpc_serializer_s {
  * Creates a new, autoreleased serializer.
  */
 + (instancetype)serializer;
++ (instancetype)serializerWithMagic: (uint32_t)magic;
 
 /**
  * Initializes the serializer without automatically writing in the XPC serial message header (i.e. XPC magic and version).

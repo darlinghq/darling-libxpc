@@ -8,12 +8,26 @@
 #include <xpc/xpc.h>
 #include <dispatch/dispatch.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 static int failures;
 #define CHECK(cond, ...) do { \
 	if (!(cond)) { printf("FAIL: " __VA_ARGS__); printf("\n"); failures++; } \
 } while (0)
+
+static void check_reason(xpc_connection_t connection, const char* expected)
+{
+	char* reason = xpc_connection_copy_invalidation_reason(connection);
+	if (expected == NULL) {
+		CHECK(reason == NULL, "active connection had an invalidation reason: %s", reason ? reason : "(null)");
+	} else {
+		CHECK(reason && strcmp(reason, expected) == 0,
+			"got invalidation reason %s, expected %s", reason ? reason : "(null)", expected);
+	}
+	free(reason);
+}
 
 static dispatch_queue_t q;
 static dispatch_semaphore_t srv_invalid_sem;
@@ -44,6 +58,7 @@ static void run(int cancel_twice)
 				dispatch_semaphore_signal(connected);
 			} else if (m == XPC_ERROR_CONNECTION_INVALID) {
 				srv_invalid++;
+				check_reason(srv_peer, "Client is gone");
 				dispatch_semaphore_signal(srv_invalid_sem);
 			}
 		});
@@ -58,6 +73,7 @@ static void run(int cancel_twice)
 		if (cli_invalid) cli_events_after_invalid++;
 		if (e == XPC_ERROR_CONNECTION_INVALID) {
 			cli_invalid++;
+			check_reason(client, "xpc_connection_cancel()");
 			dispatch_semaphore_signal(cli_invalid_sem);
 		}
 	});
@@ -71,7 +87,9 @@ static void run(int cancel_twice)
 	CHECK(dispatch_semaphore_wait(connected, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0, "server never saw the request");
 
 	// cancel while still holding the reference
+	check_reason(client, NULL);
 	xpc_connection_cancel(client);
+	check_reason(client, "xpc_connection_cancel()");
 	CHECK(dispatch_semaphore_wait(srv_invalid_sem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)) == 0,
 		"server side saw no XPC_ERROR_CONNECTION_INVALID within 2 s of the client's cancel (reference still held)");
 	CHECK(dispatch_semaphore_wait(cli_invalid_sem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)) == 0,
