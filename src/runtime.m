@@ -180,7 +180,7 @@ void xpc_main(xpc_connection_handler_t handler) {
 
 XPC_EXPORT
 void xpc_init_services(void) {
-	xpc_stub();
+	xpc_bundle_services_register_loaded();
 };
 
 XPC_EXPORT

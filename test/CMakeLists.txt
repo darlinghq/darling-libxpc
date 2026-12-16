@@ -159,6 +159,13 @@ target_link_libraries(libxpc_test_activate_lifetime
 
 install(TARGETS libxpc_test_activate_lifetime DESTINATION libexec/darling/usr/libexec)
 
+add_darling_executable(libxpc_test_service_name_ownership service-name-ownership.c)
+target_link_libraries(libxpc_test_service_name_ownership xpc_static objc)
+install(TARGETS libxpc_test_service_name_ownership DESTINATION libexec/darling/usr/libexec)
+
+add_darling_executable(libxpc_test_sync_audit_token sync-audit-token.c)
+target_link_libraries(libxpc_test_sync_audit_token xpc_static objc)
+install(TARGETS libxpc_test_sync_audit_token DESTINATION libexec/darling/usr/libexec)
 add_darling_executable(libxpc_test_connection_cancel_checkin_race connection-cancel-checkin-race.c)
 
 target_link_libraries(libxpc_test_connection_cancel_checkin_race

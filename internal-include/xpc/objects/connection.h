@@ -65,7 +65,7 @@ struct xpc_connection_s {
 	//
 	bool is_listener;
 	bool is_server_peer;
-	const char* service_name;
+	char* service_name;
 	XPC_CLASS(connection)* parent_server;
 
 	//
@@ -102,6 +102,7 @@ struct xpc_connection_s {
 	xpc_handler_t event_handler; // see event_handler_lock
 	xpc_finalizer_t finalizer;
 	atomic_intmax_t suspension_count;
+	atomic_bool sim2host;
 	atomic_bool cancel_called;
 	bool is_cancelled;
 	// set when the named service couldn't be looked up; the connection is invalid, not interrupted
@@ -112,6 +113,9 @@ struct xpc_connection_s {
 	bool has_instance;
 	uuid_t instance;
 
+	// Set at creation and preserved across reconnects.
+	bool requires_privileged_service;
+
 	//
 	// other
 	// (each one has it's own explaination)
@@ -120,6 +124,9 @@ struct xpc_connection_s {
 	// immutable most of the time and can be treated as such.
 	// only mutated when the connection is (re)activated
 	mach_port_t send_port;
+
+	// First terminal cause, atomically published and retained until deallocation.
+	char* invalidation_reason;
 };
 
 @interface XPC_CLASS_INTERFACE(connection)
@@ -130,6 +137,7 @@ struct xpc_connection_s {
 @property(assign) xpc_finalizer_t finalizer;
 @property(readonly) mach_port_t sendPort;
 @property(readonly) mach_port_t receivePort;
+- (mach_port_t)copyEndpointPort;
 @property(strong) dispatch_queue_t targetQueue;
 @property(assign /* actually weak */) XPC_CLASS(connection)* parentServer;
 

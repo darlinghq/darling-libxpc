@@ -481,14 +481,13 @@ void xpc_bundle_resolve_sync(xpc_object_t xbundle) {
 };
 
 //
-// XPC services in frameworks
+// XPC services in loaded bundles
 //
 // A framework can hold XPC services (WebKit's web content and networking
 // processes are some), and a process that has loaded the framework can connect
-// to them by name; before it loads the framework it can't (observed on macOS
-// 26.7.3; test: test/framework-xpc-services.c). launchd keeps the services a
-// process can see in its domain, so the services directory of each framework
-// that is loaded is sent to launchd before a connection looks a name up.
+// to them by name once it has loaded the framework. Plug-ins with
+// Contents/XPCServices behave the same way (macOS 26.7.3). Send each loaded
+// bundle's services directory to launchd before a connection looks up a name.
 //
 // The dyld callback only notes the directories: it runs with dyld's lock held,
 // possibly before the Objective-C runtime is ready, so it can't send messages.
@@ -526,21 +525,30 @@ static void image_added(const struct mach_header* header, intptr_t slide) {
 		return;
 	}
 
-	// The services are next to the binary of a framework: in
-	// X.framework/Versions/<v>/ or, for a shallow framework, in X.framework/.
 	char binary[PATH_MAX];
 	if (strlcpy(binary, info.dli_fname, sizeof(binary)) >= sizeof(binary)) {
 		return;
 	}
 	const char* binary_dir = dirname(binary);
-	if (!binary_dir || !strstr(binary_dir, ".framework")) {
+	if (!binary_dir) {
 		return;
 	}
 	size_t length = strlen(binary_dir);
-	const char* framework_end = strstr(binary_dir, ".framework");
-	const char* after = framework_end + strlen(".framework");
-	if (*after != '\0' && strncmp(after, "/Versions/", strlen("/Versions/")) != 0) {
-		return;
+	const char* macos = "/Contents/MacOS";
+	size_t macos_length = strlen(macos);
+	if (length > macos_length && strcmp(binary_dir + length - macos_length, macos) == 0) {
+		// The plug-in's services are alongside MacOS in Contents.
+		length -= strlen("/MacOS");
+	} else {
+		// Framework services live next to the framework binary.
+		const char* framework_end = strstr(binary_dir, ".framework");
+		if (!framework_end) {
+			return;
+		}
+		const char* after = framework_end + strlen(".framework");
+		if (*after != '\0' && strncmp(after, "/Versions/", strlen("/Versions/")) != 0) {
+			return;
+		}
 	}
 
 	char dir[PATH_MAX];

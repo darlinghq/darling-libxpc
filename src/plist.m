@@ -291,39 +291,26 @@ XPC_CLASS_HEADER(plist_xml_element);
 	switch (this->type) {
 		case xpc_plist_xml_element_type_data: {
 			XPC_CLASS(string)* string = XPC_CAST(string, this->object);
-			dispatch_data_t temp = NULL;
-			dispatch_data_t dispatchData = NULL;
-			XPC_CLASS(data)* xpcData = nil;
-
-			temp = dispatch_data_create(string.CString, string.byteLength, NULL, DISPATCH_DATA_DESTRUCTOR_NONE);
-			if (!temp) {
-				goto data_error;
+			dispatch_data_t input = dispatch_data_create(string.CString, string.byteLength, NULL, DISPATCH_DATA_DESTRUCTOR_NONE);
+			if (!input) {
+				return;
 			}
 
-			dispatchData = dispatch_data_create_with_transform(temp, DISPATCH_DATA_FORMAT_TYPE_BASE64, DISPATCH_DATA_FORMAT_TYPE_NONE);
-			if (!dispatchData) {
-				goto data_error;
+			dispatch_data_t decoded = dispatch_data_create_with_transform(input, DISPATCH_DATA_FORMAT_TYPE_BASE64, DISPATCH_DATA_FORMAT_TYPE_NONE);
+			dispatch_release(input);
+			if (!decoded) {
+				return;
 			}
 
-			xpcData = [[XPC_CLASS(data) alloc] initWithDispatchData: dispatchData];
-			if (!xpcData) {
-				goto data_error;
+			XPC_CLASS(data)* data = [[XPC_CLASS(data) alloc] initWithDispatchData: decoded];
+			dispatch_release(decoded);
+			if (!data) {
+				return;
 			}
 
 			[this->object release];
-			this->object = [xpcData retain];
-
-		data_out:
-			[temp release];
-			[dispatchData release];
-			[xpcData release];
+			this->object = data;
 			goto handover_to_parent;
-
-		data_error:
-			[temp release];
-			[dispatchData release];
-			[xpcData release];
-			return;
 		} break;
 
 		case xpc_plist_xml_element_type_date: {
@@ -871,23 +858,32 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 
 - (XPC_CLASS(string)*)readUTF16String: (const uint8_t*)object
 {
+	XPC_THIS_DECL(plist_binary_v0_deserializer);
 	const uint8_t* bytes = NULL;
-	NSUInteger length = [self readLength: object dataStart: &bytes];
-	dispatch_data_t data = NULL;
-	dispatch_data_t transformed = NULL;
-	XPC_CLASS(string)* result = nil;
-
-	if (length == NSUIntegerMax) {
+	NSUInteger units = [self readLength: object dataStart: &bytes];
+	if (units == NSUIntegerMax || bytes > this->data + this->length ||
+			units > (size_t)(this->data + this->length - bytes) / 2) {
 		return nil;
 	}
+	if (units == 0) {
+		return [[XPC_CLASS(string) alloc] initWithCString: "" byteLength: 0];
+	}
 
-	data = dispatch_data_create(bytes, length, NULL, DISPATCH_DATA_DESTRUCTOR_NONE);
-	// how nice of them to have something specifically for this purpose :)
-	transformed = dispatch_data_create_with_transform(data, DISPATCH_DATA_FORMAT_TYPE_UTF16BE, DISPATCH_DATA_FORMAT_TYPE_UTF8);
-	result = [[XPC_CLASS(string) alloc] initWithCString: dispatch_data_get_flattened_bytes_4libxpc(transformed) byteLength: dispatch_data_get_size(transformed)];
-	[transformed release];
+	// Binary plists encode this length as UTF-16 code units.
+	dispatch_data_t data = dispatch_data_create(bytes, units * 2, NULL, DISPATCH_DATA_DESTRUCTOR_NONE);
+	if (!data) {
+		return nil;
+	}
+	dispatch_data_t transformed = dispatch_data_create_with_transform(data, DISPATCH_DATA_FORMAT_TYPE_UTF16BE, DISPATCH_DATA_FORMAT_TYPE_UTF8);
+	XPC_CLASS(string)* result = nil;
+	if (transformed) {
+		const void* utf8 = dispatch_data_get_flattened_bytes_4libxpc(transformed);
+		if (utf8) {
+			result = [[XPC_CLASS(string) alloc] initWithCString: utf8 byteLength: dispatch_data_get_size(transformed)];
+		}
+		[transformed release];
+	}
 	[data release];
-
 	return result;
 }
 

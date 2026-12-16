@@ -79,6 +79,7 @@ struct xpc_deserializer_s {
  *       so you should not use it anymore after passing it to this method.
  */
 + (XPC_CLASS(dictionary)*)process: (dispatch_mach_msg_t)message;
++ (XPC_CLASS(dictionary)*)process: (dispatch_mach_msg_t)message magic: (uint32_t)magic;
 
 /**
  * Initializes this deserializer using the given Mach message.
