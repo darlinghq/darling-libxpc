@@ -43,7 +43,8 @@ typedef enum {
         // domain (the path is under XPC_PROCESS_ROUTINE_KEY_PATH).
         XPC_PROCESS_ADD_SERVICES_DIRECTORY,
         XPC_PROCESS_GET_USER_SERVICE_VERSION,
-        XPC_PROCESS_REMOVE_USER_SERVICE
+        XPC_PROCESS_REMOVE_USER_SERVICE,
+        XPC_PROCESS_SERVICE_KICKSTART = 702
 } xpc_jetsam_t;
 
 typedef enum {
@@ -51,6 +52,24 @@ typedef enum {
         XPC_EVENT_PUBLISHER_ACTION_REMOVE,
         XPC_EVENT_PUBLISHER_ACTION_INITIAL_BARRIER
 } xpc_event_publisher_action_t;
+
+enum xpc_service_domain {
+        XPC_SERVICE_DOMAIN_SYSTEM = 1,
+        XPC_SERVICE_DOMAIN_USER = 2,
+        XPC_SERVICE_DOMAIN_PROCESS = 5,
+        XPC_SERVICE_DOMAIN_CURRENT = 6,
+        XPC_SERVICE_DOMAIN_GUI = 8,
+};
+
+enum xpc_service_kickstart_flags {
+        XPC_SERVICE_KICKSTART_SUSPENDED = 1 << 0,
+        XPC_SERVICE_KICKSTART_REPLACE = 1 << 1,
+};
+
+enum xpc_service_kickstart_error {
+        XPC_SERVICE_KICKSTART_NO_SERVICE = 113,
+        XPC_SERVICE_KICKSTART_NO_DOMAIN = 125,
+};
 
 #define XPC_SERVICE_TYPE_BUNDLED 0xBADDCAFE
 #define XPC_SERVICE_TYPE_LAUNCHD 0xBABECAFE
@@ -79,6 +98,7 @@ typedef enum {
 #define XPC_PROCESS_ROUTINE_KEY_OP "XPC process key op"
 #define XPC_PROCESS_ROUTINE_KEY_PID "XPC process key pid"
 #define XPC_PROCESS_ROUTINE_KEY_RCDATA "XPC process key rcdata"
+#define XPC_PROCESS_ROUTINE_KEY_FLAGS "XPC process key flags"
 #define XPC_PROCESS_ROUTINE_KEY_SIGNAL "XPC process key signal"
 #define XPC_PROCESS_ROUTINE_KEY_PRIORITY_BAND "XPC process key priority band"
 #define XPC_PROCESS_ROUTINE_KEY_MEMORY_LIMIT "XPC process key memory limit"

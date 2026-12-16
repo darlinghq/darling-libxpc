@@ -26,6 +26,9 @@ XPC_CLASS_DECL(service);
 
 struct xpc_service_s {
 	struct xpc_object_s base;
+	char *name;
+	uint64_t handle;
+	unsigned int domain;
 };
 
 @interface XPC_CLASS_INTERFACE(service)
