@@ -129,6 +129,7 @@ typedef void (*xpc_connection_handler_t)(xpc_connection_t connection);
 #endif
 
 xpc_object_t xpc_array_create(xpc_object_t  _Nonnull const *objects, size_t count);
+xpc_object_t xpc_array_create_empty(void);
 xpc_object_t xpc_bool_create(bool value);
 xpc_object_t xpc_data_create(const void *bytes, size_t length);
 xpc_object_t xpc_date_create(int64_t interval);
@@ -136,6 +137,8 @@ xpc_object_t xpc_dictionary_create(const char *const _Nonnull *keys, xpc_object_
 xpc_object_t xpc_dictionary_create_empty(void);
 xpc_object_t xpc_double_create(double value);
 xpc_object_t xpc_fd_create(int fd);
+xpc_object_t xpc_shmem_create(void* region, size_t length);
+size_t xpc_shmem_map(xpc_object_t shmem, void** region);
 xpc_object_t xpc_int64_create(int64_t value);
 xpc_object_t xpc_null_create(void);
 xpc_object_t xpc_pointer_create(void* value);

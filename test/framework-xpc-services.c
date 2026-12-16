@@ -6,7 +6,8 @@
 // name no loaded bundle has stays unknown. Observed on macOS 26.7.3 (x86_64),
 // with WebKit's services and with this test's framework.
 //
-//   framework-xpc-services [<path of XPCTestFramework.framework>]
+// A loaded plug-in can also expose its services from Contents/XPCServices.
+//   framework-xpc-services [<bundle path> [<relative binary path>]]
 #include <xpc/xpc.h>
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
@@ -46,9 +47,10 @@ static xpc_object_t ask(const char *name)
 
 int main(int argc, char **argv)
 {
-	const char *framework = argc > 1 ? argv[1] : "/usr/libexec/test/xpc/XPCTestFramework.framework";
+	const char *bundle = argc > 1 ? argv[1] : "/usr/libexec/test/xpc/XPCTestFramework.framework";
+	const char *executable = argc > 2 ? argv[2] : "XPCTestFramework";
 	char binary[1024];
-	snprintf(binary, sizeof(binary), "%s/XPCTestFramework", framework);
+	snprintf(binary, sizeof(binary), "%s/%s", bundle, executable);
 
 	xpc_object_t reply = ask(SERVICE);
 	CHECK(reply == XPC_ERROR_CONNECTION_INVALID, "the service is found before the framework is loaded");
