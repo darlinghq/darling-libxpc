@@ -45,6 +45,9 @@ struct xpc_dictionary_s {
 	mach_port_t incoming_port;
 	mach_port_t outgoing_port;
 	audit_token_t associated_audit_token;
+	uint64_t remote_connection_token;
+	uint64_t remote_message_id;
+	bool remote_reply;
 };
 
 @interface XPC_CLASS_INTERFACE(dictionary)
