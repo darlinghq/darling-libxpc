@@ -647,6 +647,22 @@ OS_OBJECT_USES_XREF_DISPOSE();
 	return this->send_port;
 }
 
+- (mach_port_t)copyEndpointPort
+{
+	XPC_THIS_DECL(connection);
+	pthread_rwlock_rdlock(&this->activated_lock);
+
+	// An outbound connection checks in at the listener's persistent port.
+	// Its per-peer send port is destroyed when that peer disconnects.
+	mach_port_t port = MACH_PORT_VALID(this->checkin_port) ? this->checkin_port : this->send_port;
+	if (xpc_mach_port_retain_send(port) != KERN_SUCCESS) {
+		port = MACH_PORT_NULL;
+	}
+
+	pthread_rwlock_unlock(&this->activated_lock);
+	return port;
+}
+
 - (mach_port_t)receivePort
 {
 	XPC_THIS_DECL(connection);
@@ -731,12 +747,14 @@ OS_OBJECT_USES_XREF_DISPOSE();
 		return;
 	}
 
+	pthread_rwlock_wrlock(&this->activated_lock);
 	xpc_assumes_zero(xpc_mach_port_release_send(this->send_port));
 	xpc_assumes_zero(xpc_mach_port_release_send(this->checkin_port));
 	xpc_assumes_zero(xpc_mach_port_release_receive(this->recv_port));
 	this->send_port = MACH_PORT_NULL;
 	this->checkin_port = MACH_PORT_NULL;
 	this->recv_port = MACH_PORT_NULL;
+	pthread_rwlock_unlock(&this->activated_lock);
 }
 
 - (void)dealloc

@@ -134,6 +134,7 @@ struct xpc_connection_s {
 @property(assign) xpc_finalizer_t finalizer;
 @property(readonly) mach_port_t sendPort;
 @property(readonly) mach_port_t receivePort;
+- (mach_port_t)copyEndpointPort;
 @property(strong) dispatch_queue_t targetQueue;
 @property(assign /* actually weak */) XPC_CLASS(connection)* parentServer;
 
