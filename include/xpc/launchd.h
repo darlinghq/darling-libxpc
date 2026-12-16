@@ -18,6 +18,7 @@ extern "C" {
 #define EXMAX		EXSRCH
 
 const char *xpc_strerror(int error);
+xpc_object_t xpc_copy_entitlement_for_self(const char *);
 xpc_object_t xpc_copy_entitlement_for_token(const char *, audit_token_t *);
 kern_return_t xpc_call_wakeup(mach_port_t, int);
 void xpc_dictionary_get_audit_token(xpc_object_t, audit_token_t *);

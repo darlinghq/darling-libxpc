@@ -21,6 +21,8 @@
 #import <xpc/objects/string.h>
 #import <xpc/xpc.h>
 #import <xpc/util.h>
+#import <xpc/launch-errors.h>
+#include <string.h>
 
 XPC_CLASS_SYMBOL_DECL(error);
 
@@ -90,5 +92,12 @@ XPC_CLASS_HEADER(error);
 
 XPC_EXPORT
 const char* xpc_strerror(int error) {
-	return NULL;
+	switch (error) {
+	case XPC_LAUNCH_ERROR_ROUTINE_UNAVAILABLE:
+		return "Routine not yet implemented";
+	case XPC_LAUNCH_ERROR_MISSING_ENTITLEMENT:
+		return "Requestor lacks required entitlement";
+	default:
+		return strerror(error);
+	}
 };

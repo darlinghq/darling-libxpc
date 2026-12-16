@@ -19,6 +19,8 @@
 
 #import <xpc/objects/service.h>
 #import <xpc/objects/service_instance.h>
+#import <xpc/private.h>
+#import <xpc/private/bundle.h>
 #import <xpc/util.h>
 #import <xpc/xpc.h>
 #import <xpc/launchd_defs.h>
@@ -28,6 +30,9 @@
 #include <errno.h>
 #include <limits.h>
 #include <string.h>
+#include <bootstrap.h>
+#include <os/lock.h>
+#include <stdio.h>
 
 XPC_CLASS_SYMBOL_DECL(service);
 
@@ -198,7 +203,55 @@ void xpc_handle_service() {
 };
 
 XPC_EXPORT
-void xpc_handle_subservice() {
-	// same as for `xpc_handle_service`
-	xpc_stub();
-};
+void xpc_handle_subservice(const char* name, xpc_connection_handler_t handler) {
+	if (!name || !*name || !handler) {
+		return;
+	}
+
+	@autoreleasepool {
+		xpc_object_t bundle = xpc_bundle_create_main();
+		if (!bundle) {
+			return;
+		}
+		xpc_bundle_resolve_sync(bundle);
+		xpc_object_t info = xpc_bundle_get_info_dictionary(bundle);
+		xpc_object_t service = xpc_bundle_get_xpcservice_dictionary(bundle);
+		xpc_object_t subservices = xpc_dictionary_get_dictionary(service, "_AdditionalSubServices");
+		const char* identifier = xpc_dictionary_get_string(info, "CFBundleIdentifier");
+		name_t endpoint;
+		bool declared = identifier && xpc_dictionary_get_bool(subservices, name) &&
+			snprintf(endpoint, sizeof(endpoint), "%s.%s", identifier, name) < (int)sizeof(endpoint);
+		xpc_release(bundle);
+		if (!declared) {
+			return;
+		}
+
+		// Keep the listener for the life of the service and check in only once.
+		static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
+		static xpc_object_t listeners;
+		os_unfair_lock_lock(&lock);
+		if (!listeners) {
+			listeners = xpc_dictionary_create(NULL, NULL, 0);
+		}
+		if (!listeners || xpc_dictionary_get_value(listeners, endpoint)) {
+			os_unfair_lock_unlock(&lock);
+			return;
+		}
+
+		xpc_connection_t listener = xpc_connection_create_listener(endpoint, NULL);
+		if (!listener) {
+			os_unfair_lock_unlock(&lock);
+			return;
+		}
+		xpc_connection_set_event_handler(listener, ^(xpc_object_t event) {
+			if (xpc_get_type(event) == XPC_TYPE_CONNECTION) {
+				handler((xpc_connection_t)event);
+			}
+		});
+		xpc_dictionary_set_value(listeners, endpoint, listener);
+		os_unfair_lock_unlock(&lock);
+
+		// XPC dictionaries hold connections weakly. Keep the creation reference.
+		xpc_connection_activate(listener);
+	}
+}

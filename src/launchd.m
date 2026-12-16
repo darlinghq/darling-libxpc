@@ -21,6 +21,44 @@
 #import <launch.h>
 #import <xpc/util.h>
 #import <xpc/private.h>
+#import <xpc/launchd.h>
+#import <xpc/launch-errors.h>
+#include <errno.h>
+#import <xpc/launchd_defs.h>
+#import <xpc/objects/bundle.h>
+#import <xpc/private/pipe.h>
+#import <servers/bootstrap.h>
+#include <errno.h>
+#include <string.h>
+
+/* Launchd owns this request and identifies the user from the Mach audit token. */
+static int user_service_request(const char* name, unsigned int operation, xpc_object_t* reply) {
+	if (!name || !*name) {
+		return EINVAL;
+	}
+
+	xpc_bundle_services_register_loaded();
+	xpc_pipe_t pipe = xpc_pipe_create_from_port(bootstrap_port, 0);
+	if (!pipe) {
+		return EPIPE;
+	}
+
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	if (!request) {
+		xpc_release(pipe);
+		return ENOMEM;
+	}
+	xpc_dictionary_set_uint64(request, XPC_PROCESS_ROUTINE_KEY_OP, operation);
+	xpc_dictionary_set_string(request, XPC_PROCESS_ROUTINE_KEY_NAME, name);
+
+	int status = xpc_pipe_routine(pipe, request, reply);
+	xpc_release(request);
+	xpc_release(pipe);
+	if (status == 0) {
+		status = *reply ? (int)xpc_dictionary_get_uint64(*reply, XPC_PROCESS_ROUTINE_KEY_ERROR) : EIO;
+	}
+	return status;
+}
 
 //
 // private C API
@@ -37,6 +75,26 @@ xpc_object_t _launch_msg2(xpc_object_t request, int type, uint64_t handle) {
 	xpc_stub();
 	return NULL;
 };
+
+XPC_EXPORT
+int _launch_service_stats_copy_impl(const char* monitor, uint32_t capacity, void* result, uint32_t version) {
+	if (!monitor || !result || version < 2 || version > 6)
+		return EINVAL;
+
+	// An entitlement failure leaves the versioned result untouched.
+	// Verified with unentitled callers on macOS 26.7.3 in launch-service-stats-denied.c.
+	xpc_object_t value = xpc_copy_entitlement_for_self("com.apple.private.xpc.launchd.service-stats");
+	bool permitted = value && xpc_get_type(value) == XPC_TYPE_BOOL && xpc_bool_get_value(value);
+	if (value)
+		xpc_release(value);
+	if (!permitted)
+		return XPC_LAUNCH_ERROR_MISSING_ENTITLEMENT;
+
+	// Privileged records require a launchd collector. The client never
+	// reports a successful empty result when the collector is unavailable.
+	(void)capacity;
+	return XPC_LAUNCH_ERROR_ROUTINE_UNAVAILABLE;
+}
 
 XPC_EXPORT
 int _launch_service_stats_copy_4ppse_impl(struct some_launch_service_stats_struct* launch_service_stats, int type) {
@@ -63,8 +121,12 @@ int launch_add_external_service(int handle, const char* path, xpc_object_t overl
 
 XPC_EXPORT
 int launch_bootout_user_service_4coresim(const char* name) {
-	xpc_stub();
-	return -1;
+	xpc_object_t reply = NULL;
+	int status = user_service_request(name, XPC_PROCESS_REMOVE_USER_SERVICE, &reply);
+	if (reply) {
+		xpc_release(reply);
+	}
+	return status;
 };
 
 XPC_EXPORT
@@ -201,9 +263,19 @@ int launch_set_system_service_enabled(const char* name, bool enabled) {
 
 XPC_EXPORT
 char* launch_version_for_user_service_4coresim(const char* name) {
-	// returns a string that must be freed
-	xpc_stub();
-	return NULL;
+	xpc_object_t reply = NULL;
+	int status = user_service_request(name, XPC_PROCESS_GET_USER_SERVICE_VERSION, &reply);
+	char* result = NULL;
+	if (status == 0) {
+		const char* version = xpc_dictionary_get_string(reply, XPC_PROCESS_ROUTINE_KEY_VERSION);
+		if (version) {
+			result = strdup(version);
+		}
+	}
+	if (reply) {
+		xpc_release(reply);
+	}
+	return result;
 };
 
 xpc_object_t ld2xpc(launch_data_t data);

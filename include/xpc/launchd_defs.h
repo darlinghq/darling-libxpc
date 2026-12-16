@@ -42,6 +42,8 @@ typedef enum {
         // Darling's own: the XPC services in a directory join the caller's
         // domain (the path is under XPC_PROCESS_ROUTINE_KEY_PATH).
         XPC_PROCESS_ADD_SERVICES_DIRECTORY,
+        XPC_PROCESS_GET_USER_SERVICE_VERSION,
+        XPC_PROCESS_REMOVE_USER_SERVICE,
         XPC_PROCESS_SERVICE_KICKSTART = 702
 } xpc_jetsam_t;
 
@@ -90,6 +92,7 @@ enum xpc_service_kickstart_error {
 #define XPC_PROCESS_ROUTINE_KEY_HANDLE "XPC process key handle"
 #define XPC_PROCESS_ROUTINE_KEY_NAME "XPC process key name"
 #define XPC_PROCESS_ROUTINE_KEY_PATH "XPC process key path"
+#define XPC_PROCESS_ROUTINE_KEY_VERSION "XPC process key version"
 #define XPC_PROCESS_ROUTINE_KEY_ARGV "XPC process key argv"
 #define XPC_PROCESS_ROUTINE_KEY_TYPE "XPC process key type"
 #define XPC_PROCESS_ROUTINE_KEY_OP "XPC process key op"

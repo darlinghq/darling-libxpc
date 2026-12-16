@@ -21,15 +21,18 @@
 #define _XPC_OBJECTS_SHMEM_H_
 
 #import <xpc/objects/base.h>
+#include <mach/mach.h>
 
 XPC_CLASS_DECL(shmem);
 
 struct xpc_shmem_s {
 	struct xpc_object_s base;
+	mach_port_t port;
+	size_t length;
 };
 
 @interface XPC_CLASS_INTERFACE(shmem)
-
+- (instancetype)initWithMemoryEntry: (mach_port_t)port length: (size_t)length;
 @end
 
 #endif // _XPC_OBJECTS_SHMEM_H_
