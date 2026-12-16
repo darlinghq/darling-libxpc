@@ -31,6 +31,10 @@
 #include <Block.h>
 #include <signal.h>
 #include <bootstrap_priv.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 XPC_CLASS_SYMBOL_DECL(connection);
 
@@ -166,6 +170,36 @@ static xpc_handler_t exchange_event_handler(XPC_CLASS(connection)* self, xpc_han
 
 	return old;
 };
+
+static void set_invalidation_reason(XPC_CLASS(connection)* self, const char* text) {
+	XPC_THIS_DECL(connection);
+	char* reason = strdup(text);
+	if (reason == NULL)
+		return;
+	char* expected = NULL;
+	if (!__atomic_compare_exchange_n(&this->invalidation_reason, &expected, reason, false,
+				__ATOMIC_RELEASE, __ATOMIC_RELAXED))
+		free(reason);
+}
+
+// QUIRK: macOS 26.7.3 exposes an unknown bootstrap service as ESRCH in this diagnostic.
+static void set_lookup_invalidation(XPC_CLASS(connection)* self, kern_return_t status) {
+	int error = 0;
+	switch (status) {
+		case BOOTSTRAP_UNKNOWN_SERVICE:
+			error = ESRCH;
+			break;
+		case BOOTSTRAP_NOT_PRIVILEGED:
+			error = EPERM;
+			break;
+	}
+	char reason[160];
+	if (error != 0)
+		snprintf(reason, sizeof(reason), "Connection init failed at lookup with error %d - %s", error, strerror(error));
+	else
+		snprintf(reason, sizeof(reason), "Connection init failed at lookup with Mach error %d", status);
+	set_invalidation_reason(self, reason);
+}
 
 // Calls the event handler that is current when the event is delivered. The block is retained under the same lock that
 // replacing it takes, so a replacement (from another thread, or from inside the handler itself) cannot free it between
@@ -311,6 +345,8 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 			this->is_cancelled = true;
 			xpc_log_debug(connection, "connection %p: cancelled", self);
 
+			if (__atomic_load_n(&this->invalidation_reason, __ATOMIC_ACQUIRE) == NULL)
+				set_invalidation_reason(self, "Connection invalidated");
 			call_event_handler(self, XPC_ERROR_CONNECTION_INVALID);
 
 			// we're never going to call the event handler again, so release it;
@@ -358,6 +394,7 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 
 			if (this->is_server_peer || !this->service_name) {
 				// server peers and clients of anonymous servers cannot reconnect
+				set_invalidation_reason(self, this->is_server_peer ? "Client is gone" : "Server is gone");
 				dispatch_mach_cancel(this->mach_ctx);
 			} else if (this->service_name) {
 				// client of named server
@@ -694,6 +731,8 @@ OS_OBJECT_USES_XREF_DISPOSE();
 
 	xpc_log_debug(connection, "connection %p: got dealloc'ed", this);
 
+	free(this->invalidation_reason);
+
 	pthread_rwlock_destroy(&this->activated_lock);
 	pthread_rwlock_destroy(&this->server_peers_lock);
 	pthread_rwlock_destroy(&this->remote_credentials_lock);
@@ -996,6 +1035,7 @@ invalid_out:
 	// like on macOS, report it as invalid: activate the channel without any ports and cancel it right away.
 	// the DISPATCH_MACH_CANCELED event then delivers XPC_ERROR_CONNECTION_INVALID to the event handler,
 	// and messages sent afterwards fail and have their reply handlers called.
+	set_lookup_invalidation(self, status);
 	atomic_store_explicit(&this->lookup_failed, true, memory_order_release);
 	dispatch_mach_connect(this->mach_ctx, MACH_PORT_NULL, MACH_PORT_NULL, NULL);
 	dispatch_mach_cancel(this->mach_ctx);
@@ -1401,9 +1441,20 @@ xpc_object_t xpc_connection_send_message_with_reply_sync(xpc_connection_t xconn,
 XPC_EXPORT
 void xpc_connection_cancel(xpc_connection_t xconn) {
 	TO_OBJC_CHECKED(connection, xconn, conn) {
+		set_invalidation_reason(conn, "xpc_connection_cancel()");
 		return [conn cancel];
 	}
 };
+
+XPC_EXPORT
+char* xpc_connection_copy_invalidation_reason(xpc_connection_t xconn) {
+	TO_OBJC_CHECKED(connection, xconn, conn) {
+		struct xpc_connection_s* connection = (struct xpc_connection_s*)conn;
+		const char* reason = __atomic_load_n(&connection->invalidation_reason, __ATOMIC_ACQUIRE);
+		return reason != NULL ? strdup(reason) : NULL;
+	}
+	return NULL;
+}
 
 XPC_EXPORT
 const char* xpc_connection_get_name(xpc_connection_t xconn) {
