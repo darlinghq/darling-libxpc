@@ -1247,12 +1247,20 @@ invalid_out:
 			xpc_abort("failed to serialize dictionary");
 		}
 
-		message = [serializer finalizeWithRemotePort: MACH_PORT_VALID(contents.outgoingPort) ? contents.outgoingPort : this->send_port
-		                                   localPort: MACH_PORT_NULL
-		                                     asReply: contents.isReply
-		                              expectingReply: NO];
-		if (!message) {
-			xpc_abort("failed to finalize message");
+		@synchronized (contents) {
+			BOOL asReply = contents.isReply;
+			message = [serializer finalizeWithRemotePort: asReply ? contents.outgoingPort : this->send_port
+			                                   localPort: MACH_PORT_NULL
+			                                     asReply: asReply
+			                              expectingReply: NO];
+			if (!message) {
+				xpc_abort("failed to finalize message");
+			}
+
+			// The serialized message now owns the send-once right.
+			if (asReply) {
+				contents.outgoingPort = MACH_PORT_NULL;
+			}
 		}
 
 		dispatch_mach_send_with_result(this->mach_ctx, message, 0, 0, &sendResult, &sendError);

@@ -471,34 +471,38 @@ xpc_object_t xpc_dictionary_create_reply(xpc_object_t xorig) {
 	TO_OBJC_CHECKED(dictionary, xorig, orig) {
 		XPC_CLASS(dictionary)* dict = NULL;
 
-		struct xpc_dictionary_s* request = (struct xpc_dictionary_s*)orig;
-		if (request->remote_connection_token && !request->remote_reply) {
+		@synchronized (orig) {
+			struct xpc_dictionary_s* request = (struct xpc_dictionary_s*)orig;
+			if (request->remote_connection_token && !request->remote_reply) {
+				dict = [XPC_CLASS(dictionary) new];
+				if (!dict) {
+					return NULL;
+				}
+				struct xpc_dictionary_s* reply = (struct xpc_dictionary_s*)dict;
+				reply->remote_connection_token = request->remote_connection_token;
+				reply->remote_message_id = request->remote_message_id;
+				reply->remote_reply = true;
+				request->remote_connection_token = 0;
+				return dict;
+			}
+
+			if (!orig.expectsReply) {
+				return NULL;
+			}
+
 			dict = [XPC_CLASS(dictionary) new];
 			if (!dict) {
 				return NULL;
 			}
-			struct xpc_dictionary_s* reply = (struct xpc_dictionary_s*)dict;
-			reply->remote_connection_token = request->remote_connection_token;
-			reply->remote_message_id = request->remote_message_id;
-			reply->remote_reply = true;
-			request->remote_connection_token = 0;
+
+			dict.outgoingPort = orig.incomingPort;
+			orig.incomingPort = MACH_PORT_NULL;
+
+			// xpc_dictionary_get_remote_connection also reports the peer on the reply.
+			dict.associatedConnection = orig.associatedConnection;
+
 			return dict;
 		}
-
-		if (!orig.expectsReply) {
-			return NULL;
-		}
-
-		dict = [XPC_CLASS(dictionary) new];
-
-		dict.outgoingPort = orig.incomingPort;
-		orig.incomingPort = MACH_PORT_NULL;
-
-		// the reply is addressed through the connection the request arrived on
-		// (xpc_dictionary_get_remote_connection works on a reply, as on a received message)
-		dict.associatedConnection = orig.associatedConnection;
-
-		return dict;
 	}
 	return NULL;
 };
