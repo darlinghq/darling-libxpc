@@ -31,6 +31,8 @@
 #include <Block.h>
 #include <signal.h>
 #include <bootstrap_priv.h>
+#include <string.h>
+#include <stdlib.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -763,6 +765,7 @@ OS_OBJECT_USES_XREF_DISPOSE();
 
 	xpc_log_debug(connection, "connection %p: got dealloc'ed", this);
 
+	free(this->service_name);
 	free(this->invalidation_reason);
 
 	pthread_rwlock_destroy(&this->activated_lock);
@@ -841,7 +844,13 @@ OS_OBJECT_USES_XREF_DISPOSE();
 		[self initCommon: queue];
 
 		this->is_listener = asServer;
-		this->service_name = serviceName;
+		if (serviceName && !(this->service_name = strdup(serviceName))) {
+			// No Mach channel exists yet to balance the internal reference from initCommon.
+			this->suspension_count = 0;
+			_os_object_release_internal(self);
+			[self release];
+			return nil;
+		}
 		this->mach_ctx = dispatch_mach_create_4libxpc((asServer ? "org.darlinghq.libxpc.server" : "org.darlinghq.libxpc.client"), queue, self, dispatch_mach_handler);
 	}
 	return self;
@@ -1358,6 +1367,11 @@ invalid_out:
 		}
 	}
 
+	audit_token_t* token = xpc_mach_msg_audit_token(header);
+	if (token) {
+		[self setRemoteCredentials: token];
+	}
+
 	@autoreleasepool {
 		// give it its own autoreleasepool to reduce memory usage
 		// (to ensure that the serializer from before is released)
@@ -1623,7 +1637,11 @@ void xpc_connection_set_instance(xpc_connection_t xconn, uuid_t uuid) {
 
 XPC_EXPORT
 xpc_object_t xpc_connection_copy_entitlement_value(xpc_connection_t xconn, const char* entitlement) {
-	xpc_stub();
+	TO_OBJC_CHECKED(connection, xconn, conn) {
+		audit_token_t token;
+		[conn copyRemoteCredentials: &token];
+		return xpc_copy_entitlement_for_token(entitlement, &token);
+	}
 	return NULL;
 };
 
