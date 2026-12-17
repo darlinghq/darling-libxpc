@@ -41,6 +41,9 @@ XPC_CLASS_HEADER(dictionary);
 {
 	XPC_THIS_DECL(dictionary);
 	self.associatedConnection = nil;
+	if (this->owns_incoming_reply) {
+		xpc_mach_port_release_send_once(this->incoming_port);
+	}
 	while (!LIST_EMPTY(&this->head)) {
 		xpc_dictionary_entry_t entry = LIST_FIRST(&this->head);
 		[self removeEntry: entry];
@@ -105,6 +108,14 @@ XPC_CLASS_HEADER(dictionary);
 {
 	XPC_THIS_DECL(dictionary);
 	this->incoming_port = incomingPort;
+	this->owns_incoming_reply = false;
+}
+
+- (void)adoptIncomingReplyPort: (mach_port_t)port
+{
+	XPC_THIS_DECL(dictionary);
+	this->incoming_port = port;
+	this->owns_incoming_reply = MACH_PORT_VALID(port);
 }
 
 - (mach_port_t)outgoingPort
@@ -600,6 +611,20 @@ mach_msg_id_t _xpc_dictionary_extract_reply_msg_id(xpc_object_t xdict) {
 
 XPC_EXPORT
 mach_port_t _xpc_dictionary_extract_reply_port(xpc_object_t xdict) {
+	TO_OBJC_CHECKED(dictionary, xdict, dict) {
+		@synchronized (dict) {
+			if (dict.expectsReply) {
+				mach_port_t port = dict.incomingPort;
+				dict.incomingPort = MACH_PORT_NULL;
+				return port;
+			}
+			if (dict.isReply) {
+				mach_port_t port = dict.outgoingPort;
+				dict.outgoingPort = MACH_PORT_NULL;
+				return port;
+			}
+		}
+	}
 	return MACH_PORT_NULL;
 };
 
@@ -647,17 +672,39 @@ bool xpc_dictionary_expects_reply(xpc_object_t xdict) {
 
 XPC_EXPORT
 void xpc_dictionary_handoff_reply(xpc_object_t xdict, dispatch_queue_t queue, dispatch_block_t block) {
-
+	if (!queue || !block) {
+		return;
+	}
+	TO_OBJC_CHECKED(dictionary, xdict, dict) {
+		xpc_object_t request = xpc_retain(dict);
+		dispatch_async(queue, ^{
+			block();
+			xpc_release(request);
+		});
+	}
 };
 
 XPC_EXPORT
 void xpc_dictionary_handoff_reply_f(xpc_object_t xdict, dispatch_queue_t queue, void* context, dispatch_function_t function) {
-
+	if (function) {
+		xpc_dictionary_handoff_reply(xdict, queue, ^{
+			function(context);
+		});
+	}
 };
 
 XPC_EXPORT
 void xpc_dictionary_send_reply(xpc_object_t xdict) {
-
+	@autoreleasepool {
+		TO_OBJC_CHECKED(dictionary, xdict, dict) {
+			XPC_CLASS(connection)* connection = dict.associatedConnection;
+			if (connection) {
+				[connection sendMessage: dict requiringReply: YES];
+			} else {
+				xpc_pipe_routine_reply(dict);
+			}
+		}
+	}
 };
 
 //
