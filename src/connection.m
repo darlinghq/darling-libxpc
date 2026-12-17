@@ -498,9 +498,13 @@ static void dmxh_async_reply_handler(void* self_context, dispatch_mach_reason_t 
 	switch (reason) {
 		case DISPATCH_MACH_MESSAGE_RECEIVED: {
 			token = xpc_mach_msg_audit_token(header);
+			bool hasAuditToken = token != NULL;
+			// The deserializer consumes the Mach message and its trailer.
+			audit_token_t replyAuditToken;
 
-			if (token) {
-				[self setRemoteCredentials: token];
+			if (hasAuditToken) {
+				replyAuditToken = *token;
+				[self setRemoteCredentials: &replyAuditToken];
 			}
 
 			if (header->msgh_size == sizeof(mach_msg_header_t)) {
@@ -519,6 +523,9 @@ static void dmxh_async_reply_handler(void* self_context, dispatch_mach_reason_t 
 			XPC_CLASS(dictionary)* reply = [XPC_CLASS(deserializer) process: message magic: connection_message_magic(this)];
 			if (!reply) {
 				xpc_abort("failed to deserialize reply");
+			}
+			if (hasAuditToken) {
+				[reply setAssociatedAuditToken: &replyAuditToken];
 			}
 			// QUIRK: a reply reports the connection it arrived on, like a received message does. The documentation covers
 			// only dictionaries received by an event handler and created by xpc_dictionary_create_reply. Evidence:
@@ -1376,8 +1383,12 @@ invalid_out:
 	}
 
 	audit_token_t* token = xpc_mach_msg_audit_token(header);
-	if (token) {
-		[self setRemoteCredentials: token];
+	bool hasAuditToken = token != NULL;
+	// The deserializer consumes the Mach message and its trailer.
+	audit_token_t replyAuditToken;
+	if (hasAuditToken) {
+		replyAuditToken = *token;
+		[self setRemoteCredentials: &replyAuditToken];
 	}
 
 	@autoreleasepool {
@@ -1386,6 +1397,9 @@ invalid_out:
 		result = [[XPC_CLASS(deserializer) process: reply magic: connection_message_magic(this)] retain];
 		// QUIRK: see dmxh_async_reply_handler
 		result.associatedConnection = self;
+		if (hasAuditToken) {
+			[result setAssociatedAuditToken: &replyAuditToken];
+		}
 	}
 
 	return result;
