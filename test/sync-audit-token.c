@@ -7,6 +7,12 @@
 #include <unistd.h>
 #include <xpc/xpc.h>
 
+// The in-tree build excludes these declarations from the XPC umbrella header.
+#if defined(__XPC_BUILDING_XPC__) && __XPC_BUILDING_XPC__
+#include <xpc/connection.h>
+#include <xpc/endpoint.h>
+#endif
+
 extern void xpc_connection_get_audit_token(xpc_connection_t connection, audit_token_t *token);
 extern void xpc_dictionary_get_audit_token(xpc_object_t dictionary, audit_token_t *token);
 extern xpc_object_t xpc_connection_copy_entitlement_value(xpc_connection_t connection, const char* entitlement);
