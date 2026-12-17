@@ -192,6 +192,7 @@ struct xpc_connection_s {
 - (void)enqueueSendBarrier: (dispatch_block_t)barrier;
 
 - (void)sendMessage: (XPC_CLASS(dictionary)*)message;
+- (void)sendMessage: (XPC_CLASS(dictionary)*)message requiringReply: (BOOL)requiringReply;
 - (void)sendMessage: (XPC_CLASS(dictionary)*)message queue: (dispatch_queue_t)queue withReply: (xpc_handler_t)handler;
 - (xpc_object_t)sendMessageWithSynchronousReply: (XPC_CLASS(dictionary)*)message;
 

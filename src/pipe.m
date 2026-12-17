@@ -285,31 +285,36 @@ out:
 	size_t messageSize = 0;
 	mach_msg_return_t ret = MACH_MSG_SUCCESS;
 
-	if (!contents.isReply) {
-		status = EINVAL;
-		goto out;
-	}
+	@synchronized (contents) {
+		if (!contents.isReply) {
+			status = EINVAL;
+			goto out;
+		}
 
-	serializer = [XPC_CLASS(serializer) new];
-	if (!serializer) {
-		status = ENOMEM;
-		goto out;
-	}
+		serializer = [XPC_CLASS(serializer) new];
+		if (!serializer) {
+			status = ENOMEM;
+			goto out;
+		}
 
-	if (![serializer writeObject: contents]) {
-		status = EINVAL;
-		goto out;
-	}
+		if (![serializer writeObject: contents]) {
+			status = EINVAL;
+			goto out;
+		}
 
-	message = [serializer finalizeWithRemotePort: contents.outgoingPort
-	                                   localPort: MACH_PORT_NULL
-	                                     asReply: YES
-	                              expectingReply: NO];
-	if (!message) {
-		// could either be invalid arguments or insufficient memory,
-		// but at this point, insufficient memory is more likely
-		status = ENOMEM;
-		goto out;
+		message = [serializer finalizeWithRemotePort: contents.outgoingPort
+		                                   localPort: MACH_PORT_NULL
+		                                     asReply: YES
+		                              expectingReply: NO];
+		if (!message) {
+			// could either be invalid arguments or insufficient memory,
+			// but at this point, insufficient memory is more likely
+			status = ENOMEM;
+			goto out;
+		}
+
+		// The message now owns the send-once right.
+		contents.outgoingPort = MACH_PORT_NULL;
 	}
 
 	message = [message retain];

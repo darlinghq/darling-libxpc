@@ -812,8 +812,12 @@ error_out:
 		goto error_out;
 	}
 
-	dict.incomingPort = deserializer.remotePort;
-
+	mach_msg_header_t *header = dispatch_mach_msg_get_msg(message, NULL);
+	if (MACH_MSGH_BITS_REMOTE(header->msgh_bits) == MACH_MSG_TYPE_PORT_SEND_ONCE) {
+		[dict adoptIncomingReplyPort: deserializer.remotePort];
+	} else {
+		dict.incomingPort = deserializer.remotePort;
+	}
 	[deserializer release];
 	return [dict autorelease];
 

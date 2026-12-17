@@ -123,6 +123,13 @@ target_link_libraries(libxpc_test_reply_remote_connection
 
 install(TARGETS libxpc_test_reply_remote_connection DESTINATION libexec/darling/usr/libexec)
 
+# Exercise the installed libxpc and its actual Mach transport.
+add_darling_executable(libxpc_test_dictionary_reply dictionary-reply.c)
+add_darling_executable(libxpc_test_dictionary_pipe_reply dictionary-pipe-reply.c)
+install(TARGETS libxpc_test_dictionary_reply libxpc_test_dictionary_pipe_reply
+	DESTINATION libexec/darling/usr/libexec)
+
+
 add_darling_executable(libxpc_test_handler_lifetime handler-lifetime.m)
 
 target_link_libraries(libxpc_test_handler_lifetime
