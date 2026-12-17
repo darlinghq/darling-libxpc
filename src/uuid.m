@@ -55,6 +55,16 @@ XPC_CLASS_HEADER(uuid);
 	return self;
 }
 
+- (BOOL)isEqual: (id)object
+{
+	if (![object isKindOfClass: [XPC_CLASS(uuid) class]]) {
+		return NO;
+	}
+
+	XPC_CLASS(uuid)* other = object;
+	return memcmp(self.bytes, other.bytes, sizeof(uuid_t)) == 0;
+}
+
 - (NSUInteger)hash
 {
 	XPC_THIS_DECL(uuid);
