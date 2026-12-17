@@ -193,3 +193,6 @@ target_link_libraries(libxpc_test_connection_cancel_queued_checkin
 )
 
 install(TARGETS libxpc_test_connection_cancel_queued_checkin DESTINATION libexec/darling/usr/libexec)
+
+add_darling_executable(libxpc_test_uuid_value_equality uuid-value-equality.c)
+install(TARGETS libxpc_test_uuid_value_equality DESTINATION libexec/darling/usr/libexec)
