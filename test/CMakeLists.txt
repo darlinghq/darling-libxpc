@@ -196,3 +196,22 @@ install(TARGETS libxpc_test_connection_cancel_queued_checkin DESTINATION libexec
 
 add_darling_executable(libxpc_test_uuid_value_equality uuid-value-equality.c)
 install(TARGETS libxpc_test_uuid_value_equality DESTINATION libexec/darling/usr/libexec)
+
+# The libxpc build defines __XPC_BUILDING_XPC__, which makes <xpc/xpc.h> skip <xpc/connection.h>. These tests are clients of the
+# public API: they need the connection declarations, so they are compiled as a client would.
+foreach(xpc_client_test
+	nonexistent_service
+	pending_reply_after_release
+	cancel_notifies_peer
+	framework_xpc_services
+	reply_remote_connection
+	handler_lifetime
+	handler_race
+	service_name_ownership
+	activate_lifetime
+	null_mach_ctx
+	connection_cancel_queued_checkin
+	connection_cancel_checkin_race
+)
+	target_compile_options(libxpc_test_${xpc_client_test} PRIVATE -U__XPC_BUILDING_XPC__)
+endforeach()
