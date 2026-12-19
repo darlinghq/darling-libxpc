@@ -95,6 +95,12 @@ void xpc_service_instance_set_cwd(xpc_service_instance_t xinstance, const char* 
 };
 
 XPC_EXPORT
+void xpc_service_instance_set_use_sec_transition_shims(xpc_service_instance_t xinstance, bool use) {
+	// Stub: behaviour not established. The parameter list is a guess from the neighbouring setters.
+	xpc_stub();
+};
+
+XPC_EXPORT
 void xpc_service_instance_set_endpoint(xpc_service_instance_t xinstance, xpc_endpoint_t endpoint) {
 	xpc_stub();
 };
