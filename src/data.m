@@ -24,6 +24,12 @@
 #import <xpc/xpc.h>
 #import <xpc/serialization.h>
 
+#include <mach/mach_vm.h>
+
+// Apple's libxpc serializes data objects up to this many bytes inline. A larger data object is sent as a
+// memory entry port, and the serialized form holds only the type and the length.
+#define XPC_DATA_INLINE_MAX 0x4000
+
 XPC_CLASS_SYMBOL_DECL(data);
 
 OS_OBJECT_NONLAZY_CLASS
@@ -113,7 +119,8 @@ XPC_CLASS_HEADER(data);
 
 - (NSUInteger)serializationLength
 {
-	return xpc_serial_padded_length(sizeof(xpc_serial_type_t)) + xpc_serial_padded_length(sizeof(uint32_t)) + xpc_serial_padded_length(self.length);
+	NSUInteger inlineLength = self.length > XPC_DATA_INLINE_MAX ? 0 : xpc_serial_padded_length(self.length);
+	return xpc_serial_padded_length(sizeof(xpc_serial_type_t)) + xpc_serial_padded_length(sizeof(uint32_t)) + inlineLength;
 }
 
 + (instancetype)deserialize: (XPC_CLASS(deserializer)*)deserializer
@@ -132,6 +139,24 @@ XPC_CLASS_HEADER(data);
 
 	if (![deserializer readU32: &length]) {
 		goto error_out;
+	}
+
+	if (length > XPC_DATA_INLINE_MAX) {
+		// Larger data arrives as a send right to a memory entry instead of inline bytes.
+		mach_port_t entry = MACH_PORT_NULL;
+		mach_vm_address_t address = 0;
+		if (![deserializer readPort: &entry type: MACH_MSG_TYPE_PORT_SEND] || !MACH_PORT_VALID(entry)) {
+			goto error_out;
+		}
+		kern_return_t status = mach_vm_map(mach_task_self(), &address, length, 0, VM_FLAGS_ANYWHERE, entry, 0, FALSE,
+		                                   VM_PROT_READ, VM_PROT_READ, VM_INHERIT_NONE);
+		xpc_mach_port_release_send_any(entry);
+		if (status != KERN_SUCCESS) {
+			goto error_out;
+		}
+		result = [[[self class] alloc] initWithBytes: (const void*)(uintptr_t)address length: length];
+		mach_vm_deallocate(mach_task_self(), address, length);
+		return result;
 	}
 
 	if (![deserializer consume: length region: &region]) {
@@ -161,6 +186,28 @@ error_out:
 
 	if (![serializer writeU32: length]) {
 		goto error_out;
+	}
+
+	if (length > XPC_DATA_INLINE_MAX) {
+		// send a copy of the bytes as a read-only memory entry
+		mach_vm_address_t address = 0;
+		memory_object_size_t entryLength = length;
+		mach_port_t entry = MACH_PORT_NULL;
+		if (mach_vm_allocate(mach_task_self(), &address, length, VM_FLAGS_ANYWHERE) != KERN_SUCCESS) {
+			goto error_out;
+		}
+		[self getBytes: (void*)(uintptr_t)address length: length];
+		kern_return_t status = mach_make_memory_entry_64(mach_task_self(), &entryLength, address, VM_PROT_READ, &entry,
+		                                                 MACH_PORT_NULL);
+		mach_vm_deallocate(mach_task_self(), address, length);
+		if (status != KERN_SUCCESS || !MACH_PORT_VALID(entry)) {
+			goto error_out;
+		}
+		if (entryLength < length || ![serializer writePort: entry type: MACH_MSG_TYPE_MOVE_SEND]) {
+			xpc_mach_port_release_send_any(entry);
+			goto error_out;
+		}
+		return YES;
 	}
 
 	if (![serializer reserve: length region: &region]) {

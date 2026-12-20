@@ -129,6 +129,10 @@ add_darling_executable(libxpc_test_dictionary_pipe_reply dictionary-pipe-reply.c
 install(TARGETS libxpc_test_dictionary_reply libxpc_test_dictionary_pipe_reply
 	DESTINATION libexec/darling/usr/libexec)
 
+# Receives large data laid out as libxpc on macOS sends it, through the installed libxpc.
+add_darling_executable(libxpc_test_large_data_wire large-data-wire.c)
+install(TARGETS libxpc_test_large_data_wire DESTINATION libexec/darling/usr/libexec)
+
 
 add_darling_executable(libxpc_test_handler_lifetime handler-lifetime.m)
 

@@ -447,6 +447,11 @@ XPC_CLASS_HEADER(deserializer);
 		dispatch_release(this->mach_msg);
 	}
 
+	if (this->ool_body != NULL) {
+		vm_deallocate(mach_task_self(), (vm_address_t)this->ool_body, this->ool_body_size);
+		this->ool_body = NULL;
+	}
+
 	// release any ports that weren't consumed, plus the arrays themselves
 	for (size_t i = 0; i < sizeof(this->port_arrays) / sizeof(*this->port_arrays); ++i) {
 		mach_port_right_t port_right = xpc_mach_msg_type_name_to_port_right(i + MACH_MSG_RECV_DISPOSITION_FIRST);
@@ -593,7 +598,11 @@ XPC_CLASS_HEADER(deserializer);
 					case MACH_MSG_OOL_DESCRIPTOR:
 					case MACH_MSG_OOL_VOLATILE_DESCRIPTOR: {
 						const mach_msg_ool_descriptor_t* ool_desc = (const mach_msg_ool_descriptor_t*)descriptor;
-						if (ool_desc->deallocate) {
+						// keep the first out-of-line region in case it carries the message body (see below)
+						if (this->ool_body == NULL && ool_desc->address != NULL && ool_desc->size > 0) {
+							this->ool_body = ool_desc->address;
+							this->ool_body_size = ool_desc->size;
+						} else if (ool_desc->deallocate) {
 							vm_deallocate(mach_task_self(), (vm_address_t)ool_desc->address, ool_desc->size);
 						}
 					} break;
@@ -609,6 +618,17 @@ XPC_CLASS_HEADER(deserializer);
 		// the `body` pointer now points to the actual serialized XPC data
 		this->buffer = body;
 		this->length = messageSize - ((uintptr_t)body - (uintptr_t)base);
+
+		// A sender may move the serialized data of a message that does not fit in an inline Mach message
+		// into an out-of-line region and send no inline data at all; read the body from that region then.
+		if (base->header.msgh_size == (uintptr_t)body - (uintptr_t)base && this->ool_body != NULL) {
+			this->buffer = this->ool_body;
+			this->length = this->ool_body_size;
+		} else if (this->ool_body != NULL) {
+			vm_deallocate(mach_task_self(), (vm_address_t)this->ool_body, this->ool_body_size);
+			this->ool_body = NULL;
+			this->ool_body_size = 0;
+		}
 	}
 	return self;
 }
