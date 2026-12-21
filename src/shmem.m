@@ -94,8 +94,10 @@ static xpc_object_t createSharedMemory(const void* region, size_t length, vm_pro
 
 	mach_port_t entry = MACH_PORT_NULL;
 	memory_object_size_t entryLength = length;
+	// The region need not start on a page boundary. Record its offset into the first page in the entry, so that a
+	// peer mapping the object sees the bytes at region rather than the start of the page that contains it.
 	kern_return_t status = mach_make_memory_entry_64(mach_task_self(), &entryLength, (uintptr_t)region,
-	                                                protection, &entry, MACH_PORT_NULL);
+	                                                protection | MAP_MEM_USE_DATA_ADDR, &entry, MACH_PORT_NULL);
 	if (status != KERN_SUCCESS)
 		return NULL;
 	// Never expose a truncated range as though it described the full region.
@@ -127,7 +129,8 @@ size_t xpc_shmem_map(xpc_object_t xshmem, void** region)
 		mach_vm_address_t address = 0;
 		vm_prot_t protection = VM_PROT_READ | VM_PROT_WRITE | VM_PROT_IS_MASK;
 		kern_return_t status = mach_vm_map(mach_task_self(), &address, memory->length, 0,
-		                                   VM_FLAGS_ANYWHERE, memory->port, 0, FALSE,
+		                                   VM_FLAGS_ANYWHERE | VM_FLAGS_RETURN_DATA_ADDR,
+		                                   memory->port, 0, FALSE,
 		                                   protection, protection, VM_INHERIT_DEFAULT);
 		if (status == KERN_SUCCESS) {
 			*region = (void*)(uintptr_t)address;
