@@ -133,6 +133,9 @@ install(TARGETS libxpc_test_dictionary_reply libxpc_test_dictionary_pipe_reply
 add_darling_executable(libxpc_test_large_data_wire large-data-wire.c)
 install(TARGETS libxpc_test_large_data_wire DESTINATION libexec/darling/usr/libexec)
 
+add_darling_executable(libxpc_test_shmem_unaligned shmem-unaligned.c)
+install(TARGETS libxpc_test_shmem_unaligned DESTINATION libexec/darling/usr/libexec)
+
 
 add_darling_executable(libxpc_test_handler_lifetime handler-lifetime.m)
 
