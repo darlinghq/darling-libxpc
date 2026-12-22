@@ -25,9 +25,12 @@ REFUSED_XML(key_at_the_end, "<dict><key>a</key><true/><key>b</key></dict>")
 REFUSED_XML(nested_key_at_the_end, "<array><dict><key>a</key></dict></array>")
 REFUSED_XML(two_roots, "<true/><false/>")
 
+/* whitespace and comments between elements, as files on disk have */
+static const char valid_xml[] = "<?xml version=\"1.0\"?>\n<plist version=\"1.0\">\n<dict>\n\t<key>i</key>\n\t<integer>7</integer>\r\n"
+	"\t<key>s</key> <string>a&amp;b</string>\n\t<!-- c -->\n\t<key>a</key>\n\t<array>\n\t\t<true/>\n\t\t<dict/>\n\t\t<array>\n\t\t</array>\n\t</array>\n"
+	"\t<key>d</key>\n\t<data>\n\tYWJj\n\t</data>\n</dict>\n</plist>\n";
 static int xml_reads(void) {
-	id result = parse_xml("<plist version=\"1.0\"><dict><key>i</key><integer>7</integer><key>s</key><string>a&amp;b</string>"
-		"<key>a</key><array><true/><dict/><array></array></array><key>d</key><data>YWJj</data></dict></plist>");
+	id result = parse_xml(valid_xml);
 	REQUIRE(result != nil && list(result)->count == 4);
 	REQUIRE(scalar(lookup(result, "i"))->integer == 7);
 	REQUIRE(strcmp(scalar(lookup(result, "s"))->bytes, "a&b") == 0);
@@ -53,6 +56,60 @@ static int xml_deep_but_allowed(void) { return xml_chain(511, 1); }
 static int xml_too_deep(void) { return xml_chain(512, 0); }
 static int xml_very_deep(void) { return xml_chain(100000, 0); }
 
+REFUSED_XML(value_without_key_then_space, "<dict><true/>\n</dict>")
+REFUSED_XML(second_root_then_space, "<true/><false/>\n")
+REFUSED_XML(bad_data_in_array, "<array><data>!!</data></array>")
+REFUSED_XML(bad_data_in_dictionary, "<dict><key>a</key><data>!!</data></dict>")
+REFUSED_XML(bad_data_at_root, "<data>!!</data>")
+
+/* input that ends in a lone '<'; the short alarm makes a loop fail quickly */
+static int ends_in_bracket(const char* text) {
+	alarm(5);
+	return refused_xml(text);
+}
+static int lone_bracket(void) { return ends_in_bracket("<plist><"); }
+static int bracket_after_element(void) { return ends_in_bracket("<plist><array><true/><"); }
+static int bracket_after_root(void) { return ends_in_bracket("<plist><true/></plist><"); }
+
+/* every prefix of a valid file, and random edits of it: no crash, loop or leak */
+static int xml_mutations(void) {
+	static char text[2 * sizeof(valid_xml)];
+	size_t size = sizeof(valid_xml) - 1;
+	for (size_t length = 1; length < size; length++) {
+		memcpy(text, valid_xml, length);
+		text[length] = '\0';
+		alarm(5);
+		[parse_xml(text) release];
+		REQUIRE(live_objects == 0);
+	}
+	srand(1);
+	for (int round = 0; round < 50000; round++) {
+		size_t length = size;
+		memcpy(text, valid_xml, sizeof(valid_xml));
+		for (int changes = 1 + rand() % 3; changes > 0; changes--) {
+			size_t at = rand() % length, span = 1 + rand() % 12;
+			if (span > length - at) span = length - at;
+			switch (rand() % 3) {
+				case 0: text[at] = "<>/ \n&!-[]=ak"[rand() % 13]; break;
+				case 1: memmove(text + at, text + at + span, length - at - span + 1); length -= span; break;
+				default: /* repeat a piece */
+					if (length + span >= sizeof(text)) break;
+					memmove(text + at + span, text + at, length - at + 1);
+					length += span;
+			}
+			if (length == 0) break;
+		}
+		alarm(5);
+		[parse_xml(text) release];
+		if (live_objects != 0) printf("  round %d\n", round);
+		REQUIRE(live_objects == 0);
+	}
+	return 1;
+}
+
 #define XML_CASES CASE(xml_reads), CASE(value_without_key), CASE(empty_value_without_key), \
 	CASE(second_value_without_key), CASE(two_keys), CASE(key_at_the_end), CASE(nested_key_at_the_end), \
-	CASE(two_roots), CASE(xml_deep_but_allowed), CASE(xml_too_deep), CASE(xml_very_deep),
+	CASE(two_roots), CASE(xml_deep_but_allowed), CASE(xml_too_deep), CASE(xml_very_deep), \
+	CASE(value_without_key_then_space), CASE(second_root_then_space), CASE(bad_data_in_array), \
+	CASE(bad_data_in_dictionary), CASE(bad_data_at_root), CASE(lone_bracket), CASE(bracket_after_element), \
+	CASE(bracket_after_root), CASE(xml_mutations),

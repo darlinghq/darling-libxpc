@@ -220,7 +220,7 @@ static const char* strnstr(const char* haystack, const char* needle, size_t leng
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #endif
 
-/* the UTF-16 conversion libdispatch does for the reader */
+/* the two conversions libdispatch does for the reader */
 @interface fake_dispatch_data : xpc_value
 @end
 @implementation fake_dispatch_data
@@ -241,9 +241,20 @@ static dispatch_data_t dispatch_data_create(const void* bytes, size_t length, vo
 static dispatch_data_t dispatch_data_create_with_transform(dispatch_data_t data, int from, int to) {
 	(void)to;
 	struct value_s* in = (struct value_s*)data;
-	if (from == DISPATCH_DATA_FORMAT_TYPE_BASE64) return dispatch_data_create(in->bytes, in->length, NULL, 0);
 	char* out = malloc(in->length * 2 + 1);
 	size_t n = 0;
+	if (from == DISPATCH_DATA_FORMAT_TYPE_BASE64) {
+		/* as libdispatch: skips '\n', '\t' and ' ', fails on other characters; the text is kept undecoded */
+		for (size_t i = 0; i < in->length; i++) {
+			char c = in->bytes[i];
+			if (c == '\n' || c == '\t' || c == ' ') continue;
+			if (!c || !strchr("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=", c)) { free(out); return nil; }
+			out[n++] = c;
+		}
+		dispatch_data_t text = dispatch_data_create(out, n, NULL, 0);
+		free(out);
+		return text;
+	}
 	for (size_t i = 0; i + 1 < in->length; i += 2) {
 		uint32_t c = (uint32_t)big_endian(in->bytes, i, 2);
 		if (c >= 0xd800 && c < 0xe000) { free(out); return nil; } /* surrogates: not needed here */
