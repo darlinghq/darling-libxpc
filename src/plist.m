@@ -577,8 +577,13 @@ static xpc_object_t xpc_create_from_plist_xml(const void* _data, size_t length) 
 
 			if (curr[-2] == '/') {
 				// if the character right before the '>' is '/', this is an empty element
-				[XPC_CLASS(plist_xml_element) popElementOfType: type fromStack: &stack];
+				if (![XPC_CLASS(plist_xml_element) popElementOfType: type fromStack: &stack]) {
+					goto error_out;
+				}
 			}
+		} else if (length > 0) {
+			// e.g. a '<' as the last byte: nothing below would consume it
+			goto error_out;
 		}
 
 		if (stack.expectsChildren) {
