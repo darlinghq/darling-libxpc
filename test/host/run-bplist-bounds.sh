@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds bplist-bounds.m against the binary plist reader of src/plist.m. Needs
+# Builds bplist-bounds.m against the property list readers of src/plist.m. Needs
 # clang and the GCC Objective-C runtime library (libobjc).
 # usage: run-bplist-bounds.sh [libxpc source tree]
 set -eu
@@ -7,9 +7,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 tree=$(cd "${1:-$here/../..}" && pwd)
 out=$(mktemp -d)
 trap 'rm -f "$out/extracted.h" "$out/test"; rmdir "$out"' EXIT
-awk '/^@implementation XPC_CLASS\(plist_binary_v0_deserializer\)/ { on = 1 }
+awk '/^static int strcmp_with_length_check/ { on = 1 }
      /^static xpc_object_t xpc_create_from_plist_binary_v1/ { on = 0 }
-     /^#define XPC_BPLIST_/ || on' "$tree/src/plist.m" > "$out/extracted.h"
+     on' "$tree/src/plist.m" > "$out/extracted.h"
 grep -q '^static xpc_object_t xpc_create_from_plist_binary_v0' "$out/extracted.h"
 ${CC:-clang} -x objective-c -fobjc-runtime=gcc -g -O1 -fno-strict-aliasing -Wno-objc-method-access \
 	-fsanitize=address,undefined -fno-sanitize-recover=all \

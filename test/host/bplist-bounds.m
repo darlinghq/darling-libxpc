@@ -1,9 +1,13 @@
-/* Host test of the binary property list reader of src/plist.m. The XPC classes
- * are replaced by the fakes below; run-bplist-bounds.sh extracts the reader. */
+/* Host test of the property list readers of src/plist.m. The XPC classes they
+ * fill are replaced by the fakes below, which store but do not convert: Base64
+ * text is kept as it is. The parser, its element class and the binary reader are
+ * the real ones, extracted by run-bplist-bounds.sh. */
 #include <signal.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -99,23 +103,44 @@ static struct value_s null_object, true_object, false_object;
 @end
 @interface xpc_date : xpc_value
 - (instancetype)initWithAbsoluteValue: (double)value;
+- (instancetype)initWithValue: (int64_t)value;
 @end
 @implementation xpc_date
 - (instancetype)initWithAbsoluteValue: (double)value { ((struct value_s*)self)->real = value; return self; }
+- (instancetype)initWithValue: (int64_t)value { ((struct value_s*)self)->integer = value; return self; }
 @end
+@class fake_dispatch_data;
 @interface xpc_data : xpc_value
 - (instancetype)initWithBytes: (const void*)bytes length: (NSUInteger)length;
+- (instancetype)initWithDispatchData: (fake_dispatch_data*)data;
 @end
 @implementation xpc_data
 - (instancetype)initWithBytes: (const void*)bytes length: (NSUInteger)length { [self setBytes: bytes length: length]; return self; }
+- (instancetype)initWithDispatchData: (fake_dispatch_data*)data {
+	struct value_s* source = (struct value_s*)data;
+	[self setBytes: source->bytes length: source->length];
+	return self;
+}
 @end
 @interface xpc_string : xpc_value
 - (instancetype)initWithCString: (const char*)string byteLength: (NSUInteger)length;
 - (const char*)CString;
+- (NSUInteger)byteLength;
+- (void)appendString: (const char*)string length: (NSUInteger)length;
 @end
 @implementation xpc_string
 - (instancetype)initWithCString: (const char*)string byteLength: (NSUInteger)length { [self setBytes: string length: length]; return self; }
 - (const char*)CString { return ((struct value_s*)self)->bytes; }
+- (instancetype)init { [self setBytes: "" length: 0]; return self; }
+- (NSUInteger)byteLength { return ((struct value_s*)self)->length; }
+- (void)appendString: (const char*)string length: (NSUInteger)length {
+	struct value_s* this = (struct value_s*)self;
+	live_bytes += length;
+	this->bytes = realloc(this->bytes, this->length + length + 1);
+	memcpy(this->bytes + this->length, string, length);
+	this->length += length;
+	this->bytes[this->length] = '\0';
+}
 @end
 typedef unsigned char uuid_t[16];
 @interface xpc_uuid : xpc_value
@@ -160,7 +185,8 @@ struct list_s { struct xpc_object_s base; size_t count; id* values; char** keys;
 - (void)setObject: (id)object forKey: (const char*)key;
 @end
 @implementation xpc_dictionary
-- (void)setObject: (id)object forKey: (const char*)key { [self append: object key: key]; }
+/* the real dictionary takes strlen() of the key, so a NULL key crashes it */
+- (void)setObject: (id)object forKey: (const char*)key { if (!key) abort(); [self append: object key: key]; }
 @end
 
 #define TO_OBJC_CHECKED(className, origName, objcName) \
@@ -174,6 +200,17 @@ static uint64_t big_endian(const void* base, size_t offset, int bytes) {
 	for (int i = 0; i < bytes; i++) value = value << 8 | p[i];
 	return value;
 }
+/* assertions as in a release build */
+#define xpc_assert(x)
+#define OS_OBJECT_NONLAZY_CLASS
+#define NSEC_PER_SEC 1000000000LL
+static const char* strnstr(const char* haystack, const char* needle, size_t length) {
+	size_t wanted = strlen(needle);
+	for (; length >= wanted && *haystack; haystack++, length--)
+		if (memcmp(haystack, needle, wanted) == 0) return haystack;
+	return NULL;
+}
+
 #define OSReadBigInt16(base, offset) ((uint16_t)big_endian(base, offset, 2))
 #define OSReadBigInt32(base, offset) ((uint32_t)big_endian(base, offset, 4))
 #define OSReadBigInt64(base, offset) big_endian(base, offset, 8)
@@ -192,6 +229,9 @@ typedef fake_dispatch_data* dispatch_data_t;
 #define DISPATCH_DATA_DESTRUCTOR_NONE 0
 #define DISPATCH_DATA_FORMAT_TYPE_UTF16BE 0
 #define DISPATCH_DATA_FORMAT_TYPE_UTF8 1
+#define DISPATCH_DATA_FORMAT_TYPE_BASE64 2
+#define DISPATCH_DATA_FORMAT_TYPE_NONE 3
+#define dispatch_release(data) [data release]
 static dispatch_data_t dispatch_data_create(const void* bytes, size_t length, void* queue, int destructor) {
 	(void)queue; (void)destructor;
 	dispatch_data_t data = [fake_dispatch_data new];
@@ -199,8 +239,9 @@ static dispatch_data_t dispatch_data_create(const void* bytes, size_t length, vo
 	return data;
 }
 static dispatch_data_t dispatch_data_create_with_transform(dispatch_data_t data, int from, int to) {
-	(void)from; (void)to;
+	(void)to;
 	struct value_s* in = (struct value_s*)data;
+	if (from == DISPATCH_DATA_FORMAT_TYPE_BASE64) return dispatch_data_create(in->bytes, in->length, NULL, 0);
 	char* out = malloc(in->length * 2 + 1);
 	size_t n = 0;
 	for (size_t i = 0; i + 1 < in->length; i += 2) {

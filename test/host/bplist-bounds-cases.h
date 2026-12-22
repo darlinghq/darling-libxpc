@@ -314,6 +314,8 @@ static int mutations(void) {
 	return 1;
 }
 
+#include "plist-xml-cases.h"
+
 #define CASE(name) { #name, name }
 static const struct { const char* name; int (*run)(void); } cases[] = {
 	CASE(fixture_reads), CASE(every_type), CASE(deep_but_allowed), CASE(shared_within_budget), CASE(unsigned_integer), CASE(truncated_wide_integer),
@@ -329,6 +331,7 @@ static const struct { const char* name; int (*run)(void); } cases[] = {
 	CASE(reference_out_of_range), CASE(broken_element), CASE(key_not_a_string), CASE(broken_key),
 	CASE(broken_dictionary_value), CASE(too_deep), CASE(very_deep), CASE(doubling),
 	CASE(self_reference), CASE(mutual_reference), CASE(amplification), CASE(mutations),
+	XML_CASES
 };
 
 int main(int argc, char** argv) {
