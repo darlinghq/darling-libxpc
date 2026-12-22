@@ -194,6 +194,9 @@ static bool xpc_xml_skip_useless(const char** string, size_t* max_len) {
 	return true;
 };
 
+// containers nested deeper than this are refused; in binary plists this also ends reference cycles
+#define XPC_PLIST_MAX_DEPTH 512
+
 OS_OBJECT_NONLAZY_CLASS
 @implementation XPC_CLASS(plist_xml_element)
 
@@ -286,28 +289,34 @@ XPC_CLASS_HEADER(plist_xml_element);
 	return self;
 }
 
-- (void)finalize
+// Returns NO if the element cannot be completed or its parent refuses it.
+- (BOOL)finishElement
 {
 	XPC_THIS_DECL(plist_xml_element);
+
+	if (this->type == xpc_plist_xml_element_type_dict && this->cache) {
+		// a key without a value
+		return NO;
+	}
 
 	switch (this->type) {
 		case xpc_plist_xml_element_type_data: {
 			XPC_CLASS(string)* string = XPC_CAST(string, this->object);
 			dispatch_data_t input = dispatch_data_create(string.CString, string.byteLength, NULL, DISPATCH_DATA_DESTRUCTOR_NONE);
 			if (!input) {
-				return;
+				return YES;
 			}
 
 			dispatch_data_t decoded = dispatch_data_create_with_transform(input, DISPATCH_DATA_FORMAT_TYPE_BASE64, DISPATCH_DATA_FORMAT_TYPE_NONE);
 			dispatch_release(input);
 			if (!decoded) {
-				return;
+				return YES;
 			}
 
 			XPC_CLASS(data)* data = [[XPC_CLASS(data) alloc] initWithDispatchData: decoded];
 			dispatch_release(decoded);
 			if (!data) {
-				return;
+				return YES;
 			}
 
 			[this->object release];
@@ -372,15 +381,19 @@ XPC_CLASS_HEADER(plist_xml_element);
 	}
 
 handover_to_parent:
-	[self.parent processChild: self];
+	// the root element has no parent
+	return !self.parent || [self.parent processChild: self];
 }
 
-- (void)processChild: (XPC_CLASS(plist_xml_element)*)child
+// Returns NO if the child may not appear here.
+- (BOOL)processChild: (XPC_CLASS(plist_xml_element)*)child
 {
 	XPC_THIS_DECL(plist_xml_element);
 	switch (this->type) {
 		case xpc_plist_xml_element_type_plist: {
-			xpc_assert(!this->object);
+			if (this->object) {
+				return NO;
+			}
 			this->object = [child.object retain];
 		} break;
 
@@ -390,11 +403,15 @@ handover_to_parent:
 
 		case xpc_plist_xml_element_type_dict: {
 			if (child.type == xpc_plist_xml_element_type_key) {
-				xpc_assert(!self.cache);
+				if (self.cache) {
+					return NO;
+				}
 				xpc_assert(XPC_CHECK(string, child.object));
 				self.cache = XPC_CAST(string, child.object);
 			} else {
-				xpc_assert(self.cache);
+				if (!self.cache) {
+					return NO;
+				}
 				[XPC_CAST(dictionary, this->object) setObject: child.object forKey: self.cache.CString];
 				self.cache = nil;
 			}
@@ -403,8 +420,10 @@ handover_to_parent:
 		default: {
 			// should never happen
 			xpc_assert(false);
+			return NO;
 		} break;
 	}
+	return YES;
 }
 
 + (BOOL)pushElement: (XPC_CLASS(plist_xml_element)*)element toStack: (XPC_CLASS(plist_xml_element)**)stack
@@ -412,6 +431,15 @@ handover_to_parent:
 	// if the current top doesn't expect children, we can't push a child onto it
 	if (*stack && !(*stack).expectsChildren) {
 		return NO;
+	}
+
+	if (*stack) {
+		// the plist element is at depth 0, so this is also the number of containers around it
+		NSUInteger depth = ((struct xpc_plist_xml_element_s*)*stack)->depth + 1;
+		if (depth > XPC_PLIST_MAX_DEPTH) {
+			return NO;
+		}
+		((struct xpc_plist_xml_element_s*)element)->depth = depth;
 	}
 
 	element.parent = *stack;
@@ -433,7 +461,9 @@ handover_to_parent:
 		return NO;
 	}
 
-	[oldElement finalize];
+	if (![oldElement finishElement]) {
+		return NO;
+	}
 
 	*stack = oldElement.parent;
 	[oldElement release];
@@ -685,9 +715,6 @@ error_out:
 	[plistElm release];
 	return NULL;
 };
-
-// containers nested deeper than this are refused, which also ends reference cycles
-#define XPC_BPLIST_MAX_DEPTH 512
 
 OS_OBJECT_NONLAZY_CLASS
 @implementation XPC_CLASS(plist_binary_v0_deserializer)
@@ -1022,7 +1049,7 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 
 	// this covers a reference number or offset size that readOffset refused
 	if (offset < 8 || offset >= this->offset_table_offset ||
-			this->depth >= XPC_BPLIST_MAX_DEPTH || this->objects_left == 0) {
+			this->depth >= XPC_PLIST_MAX_DEPTH || this->objects_left == 0) {
 		return nil;
 	}
 	--this->objects_left;
