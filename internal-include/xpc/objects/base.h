@@ -41,9 +41,7 @@
 #define __XPC_INDIRECT__
 #import <xpc/base.h>
 
-XPC_IGNORE_DUPLICATE_PROTOCOL_PUSH;
-OS_OBJECT_DECL(xpc_object);
-XPC_IGNORE_DUPLICATE_PROTOCOL_POP;
+#import <xpc/xpc.h>
 
 #define XPC_CLASS(name) OS_OBJECT_CLASS(xpc_ ## name)
 
