@@ -289,7 +289,7 @@ XPC_CLASS_HEADER(plist_xml_element);
 	return self;
 }
 
-// Returns NO if the element cannot be completed or its parent refuses it.
+// Returns NO if the element cannot be completed (e.g. data that is not Base64) or its parent refuses it.
 - (BOOL)finishElement
 {
 	XPC_THIS_DECL(plist_xml_element);
@@ -304,19 +304,19 @@ XPC_CLASS_HEADER(plist_xml_element);
 			XPC_CLASS(string)* string = XPC_CAST(string, this->object);
 			dispatch_data_t input = dispatch_data_create(string.CString, string.byteLength, NULL, DISPATCH_DATA_DESTRUCTOR_NONE);
 			if (!input) {
-				return YES;
+				return NO;
 			}
 
 			dispatch_data_t decoded = dispatch_data_create_with_transform(input, DISPATCH_DATA_FORMAT_TYPE_BASE64, DISPATCH_DATA_FORMAT_TYPE_NONE);
 			dispatch_release(input);
 			if (!decoded) {
-				return YES;
+				return NO;
 			}
 
 			XPC_CLASS(data)* data = [[XPC_CLASS(data) alloc] initWithDispatchData: decoded];
 			dispatch_release(decoded);
 			if (!data) {
-				return YES;
+				return NO;
 			}
 
 			[this->object release];
