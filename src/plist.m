@@ -28,11 +28,13 @@
 #import <xpc/objects/date.h>
 #import <xpc/objects/uuid.h>
 #import <xpc/objects/null.h>
+#import <xpc/objects/uint64.h>
 #import <xpc/private.h>
 #import <xpc/util.h>
 
 #include <time.h>
 #include <math.h>
+#include <sys/param.h>
 
 #define __DISPATCH_INDIRECT__ 1
 #include <dispatch/data_private.h>
@@ -57,7 +59,8 @@
 // However, `strcmp_with_length_check` would see that the haystack is shorter than the needle and return -1
 static int strcmp_with_length_check(const char* haystack, const char* needle, size_t maximum_haystack_length) {
 	size_t needle_length = strlen(needle);
-	if (strnlen(haystack, maximum_haystack_length) < needle_length) {
+	// looking no further than the needle: this runs for every tag, on all the input that remains
+	if (maximum_haystack_length < needle_length || strnlen(haystack, needle_length) < needle_length) {
 		// haystack is shorter than needle
 		return -1;
 	}
@@ -192,6 +195,9 @@ static bool xpc_xml_skip_useless(const char** string, size_t* max_len) {
 	return true;
 };
 
+// containers nested deeper than this are refused; in binary plists this also ends reference cycles
+#define XPC_PLIST_MAX_DEPTH 512
+
 OS_OBJECT_NONLAZY_CLASS
 @implementation XPC_CLASS(plist_xml_element)
 
@@ -284,28 +290,48 @@ XPC_CLASS_HEADER(plist_xml_element);
 	return self;
 }
 
-- (void)finalize
+// Returns NO if the element cannot be completed (e.g. data that is not Base64) or its parent refuses it.
+- (BOOL)finishElement
 {
 	XPC_THIS_DECL(plist_xml_element);
+
+	if (this->type == xpc_plist_xml_element_type_dict && this->cache) {
+		// a key without a value
+		return NO;
+	}
 
 	switch (this->type) {
 		case xpc_plist_xml_element_type_data: {
 			XPC_CLASS(string)* string = XPC_CAST(string, this->object);
-			dispatch_data_t input = dispatch_data_create(string.CString, string.byteLength, NULL, DISPATCH_DATA_DESTRUCTOR_NONE);
+			// XML reads CRLF as LF, and the Base64 decoder does not skip '\r'
+			char* text = malloc(string.byteLength + 1);
+			if (!text) {
+				return NO;
+			}
+			size_t text_length = 0;
+			for (NSUInteger i = 0; i < string.byteLength; i++) {
+				if (string.CString[i] != '\r') {
+					text[text_length++] = string.CString[i];
+				}
+			}
+
+			dispatch_data_t input = dispatch_data_create(text, text_length, NULL, DISPATCH_DATA_DESTRUCTOR_NONE);
 			if (!input) {
-				return;
+				free(text);
+				return NO;
 			}
 
 			dispatch_data_t decoded = dispatch_data_create_with_transform(input, DISPATCH_DATA_FORMAT_TYPE_BASE64, DISPATCH_DATA_FORMAT_TYPE_NONE);
 			dispatch_release(input);
+			free(text);
 			if (!decoded) {
-				return;
+				return NO;
 			}
 
 			XPC_CLASS(data)* data = [[XPC_CLASS(data) alloc] initWithDispatchData: decoded];
 			dispatch_release(decoded);
 			if (!data) {
-				return;
+				return NO;
 			}
 
 			[this->object release];
@@ -370,15 +396,19 @@ XPC_CLASS_HEADER(plist_xml_element);
 	}
 
 handover_to_parent:
-	[self.parent processChild: self];
+	// the root element has no parent
+	return !self.parent || [self.parent processChild: self];
 }
 
-- (void)processChild: (XPC_CLASS(plist_xml_element)*)child
+// Returns NO if the child may not appear here.
+- (BOOL)processChild: (XPC_CLASS(plist_xml_element)*)child
 {
 	XPC_THIS_DECL(plist_xml_element);
 	switch (this->type) {
 		case xpc_plist_xml_element_type_plist: {
-			xpc_assert(!this->object);
+			if (this->object) {
+				return NO;
+			}
 			this->object = [child.object retain];
 		} break;
 
@@ -388,11 +418,15 @@ handover_to_parent:
 
 		case xpc_plist_xml_element_type_dict: {
 			if (child.type == xpc_plist_xml_element_type_key) {
-				xpc_assert(!self.cache);
+				if (self.cache) {
+					return NO;
+				}
 				xpc_assert(XPC_CHECK(string, child.object));
 				self.cache = XPC_CAST(string, child.object);
 			} else {
-				xpc_assert(self.cache);
+				if (!self.cache) {
+					return NO;
+				}
 				[XPC_CAST(dictionary, this->object) setObject: child.object forKey: self.cache.CString];
 				self.cache = nil;
 			}
@@ -401,8 +435,10 @@ handover_to_parent:
 		default: {
 			// should never happen
 			xpc_assert(false);
+			return NO;
 		} break;
 	}
+	return YES;
 }
 
 + (BOOL)pushElement: (XPC_CLASS(plist_xml_element)*)element toStack: (XPC_CLASS(plist_xml_element)**)stack
@@ -410,6 +446,15 @@ handover_to_parent:
 	// if the current top doesn't expect children, we can't push a child onto it
 	if (*stack && !(*stack).expectsChildren) {
 		return NO;
+	}
+
+	if (*stack) {
+		// the plist element is at depth 0, so this is also the number of containers around it
+		NSUInteger depth = ((struct xpc_plist_xml_element_s*)*stack)->depth + 1;
+		if (depth > XPC_PLIST_MAX_DEPTH) {
+			return NO;
+		}
+		((struct xpc_plist_xml_element_s*)element)->depth = depth;
 	}
 
 	element.parent = *stack;
@@ -431,7 +476,9 @@ handover_to_parent:
 		return NO;
 	}
 
-	[oldElement finalize];
+	if (![oldElement finishElement]) {
+		return NO;
+	}
 
 	*stack = oldElement.parent;
 	[oldElement release];
@@ -545,8 +592,13 @@ static xpc_object_t xpc_create_from_plist_xml(const void* _data, size_t length) 
 
 			if (curr[-2] == '/') {
 				// if the character right before the '>' is '/', this is an empty element
-				[XPC_CLASS(plist_xml_element) popElementOfType: type fromStack: &stack];
+				if (![XPC_CLASS(plist_xml_element) popElementOfType: type fromStack: &stack]) {
+					goto error_out;
+				}
 			}
+		} else if (length > 0) {
+			// e.g. a '<' as the last byte: nothing below would consume it
+			goto error_out;
 		}
 
 		if (stack.expectsChildren) {
@@ -714,7 +766,7 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 		this->length = length;
 
 		// we need at least the magic, version, and trailer
-		if (this->length < 40) {
+		if (this->length < 8 + sizeof(xpc_plist_binary_v0_trailer_t)) {
 			[self release];
 			return nil;
 		}
@@ -726,7 +778,21 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 		this->root_object_reference_number = OSReadBigInt64(&trailer->root_object_reference_number, 0);
 		this->offset_table_offset = OSReadBigInt64(&trailer->offset_table_offset, 0);
 
+		// the offset table lies between the objects and the trailer, and holds every object
+		size_t body_length = this->length - sizeof(xpc_plist_binary_v0_trailer_t);
+		if ((this->offset_size != 1 && this->offset_size != 2 && this->offset_size != 4 && this->offset_size != 8) ||
+				(this->reference_size != 1 && this->reference_size != 2 && this->reference_size != 4 && this->reference_size != 8) ||
+				this->offset_table_offset > body_length ||
+				this->object_count > (body_length - this->offset_table_offset) / this->offset_size) {
+			[self release];
+			return nil;
+		}
+
 		this->offset_table = this->data + this->offset_table_offset;
+
+		// An object may be referenced many times, so the file size alone does not bound the result.
+		this->objects_left = MAX(this->length, 1U << 16);
+		this->bytes_left = MAX((uint64_t)this->length * 64, 1U << 24);
 
 		this->root_object = [self readObject: this->root_object_reference_number];
 	}
@@ -736,10 +802,10 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 - (NSUInteger)readOffset: (NSUInteger)referenceNumber
 {
 	XPC_THIS_DECL(plist_binary_v0_deserializer);
-	const uint8_t* start = &this->offset_table[referenceNumber * this->offset_size];
 	if (referenceNumber >= this->object_count) {
 		return NSUIntegerMax;
 	}
+	const uint8_t* start = &this->offset_table[referenceNumber * this->offset_size];
 	if (this->offset_size == 1) {
 		return *start;
 	} else if (this->offset_size == 2) {
@@ -754,7 +820,7 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 	}
 }
 
-- (XPC_CLASS(int64)*)readInteger: (const uint8_t*)object
+- (XPC_CLASS(object)*)readInteger: (const uint8_t*)object
 {
 	uint8_t pow_2_bytes = object[0] & 0x0f;
 	int64_t value = 0;
@@ -766,11 +832,14 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 		value = OSReadBigInt32(&object[1], 0);
 	} else if (pow_2_bytes == 3) {
 		value = OSReadBigInt64(&object[1], 0);
+	} else if (pow_2_bytes == 4 && OSReadBigInt64(&object[1], 0) == 0) {
+		// values above INT64_MAX are written in 16 bytes
+		return XPC_CAST(object, [[XPC_CLASS(uint64) alloc] initWithValue: OSReadBigInt64(&object[9], 0)]);
 	} else {
-		// invalid length
+		// invalid length, or a value that does not fit 64 bits
 		return nil;
 	}
-	return [[XPC_CLASS(int64) alloc] initWithValue: value];
+	return XPC_CAST(object, [[XPC_CLASS(int64) alloc] initWithValue: value]);
 }
 
 - (XPC_CLASS(double)*)readReal: (const uint8_t*)object
@@ -807,12 +876,20 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 	return [[XPC_CLASS(date) alloc] initWithAbsoluteValue: value];
 }
 
-- (NSUInteger)readLength: (const uint8_t*)object dataStart: (const uint8_t**)dataStart
+// NSUIntegerMax if the length or the elements it counts do not fit before the offset table.
+- (NSUInteger)readLength: (const uint8_t*)object dataStart: (const uint8_t**)dataStart elementSize: (size_t)elementSize
 {
-	uint8_t marker = object[0] & 0x0f;
-	if (marker == 0x0f) {
+	XPC_THIS_DECL(plist_binary_v0_deserializer);
+	size_t available = this->offset_table - object;
+	NSUInteger result = object[0] & 0x0f;
+	if (result != 0x0f) {
+		*dataStart = &object[1];
+	} else {
+		// object[1] is in the file: at worst it is in the offset table
 		uint8_t pow_2_bytes = object[1] & 0x0f;
-		NSUInteger result = 0;
+		if (pow_2_bytes > 3 || available < 2 + ((size_t)1 << pow_2_bytes)) {
+			return NSUIntegerMax;
+		}
 		if (pow_2_bytes == 0) {
 			result = object[2];
 			*dataStart = &object[3];
@@ -822,24 +899,23 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 		} else if (pow_2_bytes == 2) {
 			result = OSReadBigInt32(&object[2], 0);
 			*dataStart = &object[6];
-		} else if (pow_2_bytes == 3) {
+		} else {
 			result = OSReadBigInt64(&object[2], 0);
 			*dataStart = &object[10];
-		} else {
-			// invalid length
-			return NSUIntegerMax;
 		}
-		return result;
-	} else {
-		*dataStart = &object[1];
-		return marker;
 	}
+	if (result > (size_t)(this->offset_table - *dataStart) / elementSize ||
+			result * elementSize > this->bytes_left) {
+		return NSUIntegerMax;
+	}
+	this->bytes_left -= result * elementSize;
+	return result;
 }
 
 - (XPC_CLASS(data)*)readData: (const uint8_t*)object
 {
 	const uint8_t* bytes = NULL;
-	NSUInteger length = [self readLength: object dataStart: &bytes];
+	NSUInteger length = [self readLength: object dataStart: &bytes elementSize: 1];
 	if (length == NSUIntegerMax) {
 		return nil;
 	}
@@ -849,7 +925,7 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 - (XPC_CLASS(string)*)readASCIIString: (const uint8_t*)object
 {
 	const uint8_t* bytes = NULL;
-	NSUInteger length = [self readLength: object dataStart: &bytes];
+	NSUInteger length = [self readLength: object dataStart: &bytes elementSize: 1];
 	if (length == NSUIntegerMax) {
 		return nil;
 	}
@@ -858,11 +934,9 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 
 - (XPC_CLASS(string)*)readUTF16String: (const uint8_t*)object
 {
-	XPC_THIS_DECL(plist_binary_v0_deserializer);
 	const uint8_t* bytes = NULL;
-	NSUInteger units = [self readLength: object dataStart: &bytes];
-	if (units == NSUIntegerMax || bytes > this->data + this->length ||
-			units > (size_t)(this->data + this->length - bytes) / 2) {
+	NSUInteger units = [self readLength: object dataStart: &bytes elementSize: 2];
+	if (units == NSUIntegerMax) {
 		return nil;
 	}
 	if (units == 0) {
@@ -890,7 +964,7 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 - (XPC_CLASS(uuid)*)readUUID: (const uint8_t*)object
 {
 	uint8_t length = (object[0] & 0x0f) + 1;
-	uuid_t bytes;
+	uuid_t bytes = {0};
 	memcpy(bytes, &object[1], length);
 	return [[XPC_CLASS(uuid) alloc] initWithBytes: bytes];
 }
@@ -919,8 +993,9 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 
 - (XPC_CLASS(array)*)readArray: (const uint8_t*)object
 {
+	XPC_THIS_DECL(plist_binary_v0_deserializer);
 	const uint8_t* bytes = NULL;
-	NSUInteger count = [self readLength: object dataStart: &bytes];
+	NSUInteger count = [self readLength: object dataStart: &bytes elementSize: this->reference_size];
 	XPC_CLASS(array)* result = nil;
 
 	if (count == NSUIntegerMax) {
@@ -932,6 +1007,10 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 	for (NSUInteger i = 0; i < count; ++i) {
 		NSUInteger referenceNumber = [self readReferenceNumber: bytes next: &bytes];
 		XPC_CLASS(object)* object = [self readObject: referenceNumber];
+		if (!object) {
+			[result release];
+			return nil;
+		}
 		[result addObject: object];
 		[object release];
 	}
@@ -949,7 +1028,7 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 	XPC_THIS_DECL(plist_binary_v0_deserializer);
 	const uint8_t* key_bytes = NULL;
 	const uint8_t* value_bytes = NULL;
-	NSUInteger count = [self readLength: object dataStart: &key_bytes];
+	NSUInteger count = [self readLength: object dataStart: &key_bytes elementSize: 2 * this->reference_size];
 	XPC_CLASS(dictionary)* result = nil;
 
 	if (count == NSUIntegerMax) {
@@ -963,11 +1042,19 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 		NSUInteger keyReferenceNumber = [self readReferenceNumber: key_bytes next: &key_bytes];
 		NSUInteger valueReferenceNumber = [self readReferenceNumber: value_bytes next: &value_bytes];
 		XPC_CLASS(object)* key = [self readObject: keyReferenceNumber];
-		XPC_CLASS(object)* value = [self readObject: valueReferenceNumber];
+		XPC_CLASS(object)* value = nil;
 		TO_OBJC_CHECKED(string, key, keyString) {
-			[result setObject: value forKey: keyString.CString];
+			value = [self readObject: valueReferenceNumber];
+			if (value) {
+				[result setObject: value forKey: keyString.CString];
+			}
 		}
 		[key release];
+		if (!value) {
+			// the key is not a string, or the key or the value is malformed
+			[result release];
+			return nil;
+		}
 		[value release];
 	}
 
@@ -978,16 +1065,29 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 {
 	XPC_THIS_DECL(plist_binary_v0_deserializer);
 	NSUInteger offset = [self readOffset: referenceNumber];
-	const uint8_t* objectStart = &this->data[offset];
 	XPC_CLASS(object)* result = nil;
-	xpc_plist_binary_v0_object_type_t type;
 
-	if (offset == NSUIntegerMax) {
-		goto error_out;
+	// this covers a reference number or offset size that readOffset refused
+	if (offset < 8 || offset >= this->offset_table_offset ||
+			this->depth >= XPC_PLIST_MAX_DEPTH || this->objects_left == 0) {
+		return nil;
+	}
+	--this->objects_left;
+
+	const uint8_t* objectStart = &this->data[offset];
+	size_t available = this->offset_table_offset - offset;
+	uint8_t low = objectStart[0] & 0x0f;
+	xpc_plist_binary_v0_object_type_t type = objectStart[0] >> 4;
+
+	// objects of a fixed size; readLength: checks the others
+	if (((type == xpc_plist_binary_v0_object_type_integer || type == xpc_plist_binary_v0_object_type_real) &&
+				available <= ((size_t)1 << low)) ||
+			(type == xpc_plist_binary_v0_object_type_date && available < 1 + sizeof(uint64_t)) ||
+			(type == xpc_plist_binary_v0_object_type_uuid && available < (size_t)low + 2)) {
+		return nil;
 	}
 
-	type = objectStart[0] >> 4;
-
+	++this->depth;
 	switch (type) {
 		case xpc_plist_binary_v0_object_type_singleton: {
 			uint8_t identifier = objectStart[0] & 0x0f;
@@ -1043,12 +1143,9 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 			result = [self readDictionary: objectStart];
 		} break;
 	}
+	--this->depth;
 
 	return result;
-
-error_out:
-	[result release];
-	return nil;
 }
 
 @end

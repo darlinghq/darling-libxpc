@@ -55,6 +55,7 @@ struct xpc_plist_xml_element_s {
 	XPC_CLASS(object)* object; // for elements that don't expect children, this is a string with the inner text of the element
 	XPC_CLASS(string)* cache; // for dictionaries only; to store the key while waiting for its value
 	xpc_plist_xml_element_type_t type;
+	NSUInteger depth;
 };
 
 @interface XPC_CLASS_INTERFACE(plist_xml_element)
@@ -67,12 +68,12 @@ struct xpc_plist_xml_element_s {
 
 - (instancetype)initWithType: (xpc_plist_xml_element_type_t)type;
 
-- (void)finalize;
+- (BOOL)finishElement;
 
 /**
  * Called by child elements when they're finalized.
  */
-- (void)processChild: (XPC_CLASS(plist_xml_element)*)child;
+- (BOOL)processChild: (XPC_CLASS(plist_xml_element)*)child;
 
 // these next methods are used to manage an XML parsing stack
 

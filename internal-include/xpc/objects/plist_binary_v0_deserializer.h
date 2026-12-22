@@ -41,6 +41,10 @@ struct xpc_plist_binary_v0_deserializer_s {
 	uint64_t offset_table_offset;
 	const uint8_t* offset_table;
 	XPC_CLASS(object)* root_object;
+	// limits on what one file can make us do; see initWithData:
+	NSUInteger depth;
+	uint64_t objects_left;
+	uint64_t bytes_left;
 };
 
 @class XPC_CLASS(int64);
@@ -63,10 +67,10 @@ struct xpc_plist_binary_v0_deserializer_s {
 // helper methods
 
 - (NSUInteger)readOffset: (NSUInteger)referenceNumber;
-- (NSUInteger)readLength: (const uint8_t*)object dataStart: (const uint8_t**)dataStart;
+- (NSUInteger)readLength: (const uint8_t*)object dataStart: (const uint8_t**)dataStart elementSize: (size_t)elementSize;
 - (NSUInteger)readReferenceNumber: (const uint8_t*)start next: (const uint8_t**)next;
 
-- (XPC_CLASS(int64)*)readInteger: (const uint8_t*)object;
+- (XPC_CLASS(object)*)readInteger: (const uint8_t*)object;
 - (XPC_CLASS(double)*)readReal: (const uint8_t*)object;
 - (XPC_CLASS(date)*)readDate: (const uint8_t*)object;
 - (XPC_CLASS(data)*)readData: (const uint8_t*)object;
