@@ -107,9 +107,23 @@ static int xml_mutations(void) {
 	return 1;
 }
 
+/* the items of an array of <data> and integers; the fake decoder keeps the Base64 text */
+static int xml_values(void) {
+	id result = parse_xml("<plist>\r\n<array>\r\n\t<data>\r\n\tYWJj\r\n\tZGVm\r\n\t</data>\r\n\t<data></data>\r\n\t<data/>\r\n\t<integer>5</integer>\r\n</array>\r\n</plist>\r\n");
+	REQUIRE(result != nil && list(result)->count == 4);
+	struct value_s* wrapped = scalar(list(result)->values[0]);
+	REQUIRE(wrapped->length == 8 && memcmp(wrapped->bytes, "YWJjZGVm", 8) == 0);
+	for (int i = 1; i <= 2; i++) {
+		REQUIRE(((struct xpc_object_s*)list(result)->values[i])->isa == [xpc_data class]);
+		REQUIRE(scalar(list(result)->values[i])->length == 0);
+	}
+	REQUIRE(scalar(list(result)->values[3])->integer == 5);
+	return accepted_and_released(result);
+}
+
 #define XML_CASES CASE(xml_reads), CASE(value_without_key), CASE(empty_value_without_key), \
 	CASE(second_value_without_key), CASE(two_keys), CASE(key_at_the_end), CASE(nested_key_at_the_end), \
 	CASE(two_roots), CASE(xml_deep_but_allowed), CASE(xml_too_deep), CASE(xml_very_deep), \
 	CASE(value_without_key_then_space), CASE(second_root_then_space), CASE(bad_data_in_array), \
 	CASE(bad_data_in_dictionary), CASE(bad_data_at_root), CASE(lone_bracket), CASE(bracket_after_element), \
-	CASE(bracket_after_root), CASE(xml_mutations),
+	CASE(bracket_after_root), CASE(xml_mutations), CASE(xml_values),

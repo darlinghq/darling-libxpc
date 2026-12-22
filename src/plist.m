@@ -59,7 +59,8 @@
 // However, `strcmp_with_length_check` would see that the haystack is shorter than the needle and return -1
 static int strcmp_with_length_check(const char* haystack, const char* needle, size_t maximum_haystack_length) {
 	size_t needle_length = strlen(needle);
-	if (strnlen(haystack, maximum_haystack_length) < needle_length) {
+	// looking no further than the needle: this runs for every tag, on all the input that remains
+	if (maximum_haystack_length < needle_length || strnlen(haystack, needle_length) < needle_length) {
 		// haystack is shorter than needle
 		return -1;
 	}
@@ -302,13 +303,27 @@ XPC_CLASS_HEADER(plist_xml_element);
 	switch (this->type) {
 		case xpc_plist_xml_element_type_data: {
 			XPC_CLASS(string)* string = XPC_CAST(string, this->object);
-			dispatch_data_t input = dispatch_data_create(string.CString, string.byteLength, NULL, DISPATCH_DATA_DESTRUCTOR_NONE);
+			// XML reads CRLF as LF, and the Base64 decoder does not skip '\r'
+			char* text = malloc(string.byteLength + 1);
+			if (!text) {
+				return NO;
+			}
+			size_t text_length = 0;
+			for (NSUInteger i = 0; i < string.byteLength; i++) {
+				if (string.CString[i] != '\r') {
+					text[text_length++] = string.CString[i];
+				}
+			}
+
+			dispatch_data_t input = dispatch_data_create(text, text_length, NULL, DISPATCH_DATA_DESTRUCTOR_NONE);
 			if (!input) {
+				free(text);
 				return NO;
 			}
 
 			dispatch_data_t decoded = dispatch_data_create_with_transform(input, DISPATCH_DATA_FORMAT_TYPE_BASE64, DISPATCH_DATA_FORMAT_TYPE_NONE);
 			dispatch_release(input);
+			free(text);
 			if (!decoded) {
 				return NO;
 			}
