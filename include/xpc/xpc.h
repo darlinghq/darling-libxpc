@@ -179,6 +179,7 @@ int64_t xpc_array_get_int64(xpc_object_t xarray, size_t index);
 const uint8_t * xpc_array_get_uuid(xpc_object_t xarray, size_t index);
 xpc_object_t xpc_array_get_value(xpc_object_t xarray, size_t index);
 void xpc_array_set_data(xpc_object_t xarray, size_t index, const void *bytes, size_t length);
+void xpc_array_set_int64(xpc_object_t xarray, size_t index, int64_t value);
 void xpc_array_set_pointer(xpc_object_t xarray, size_t index, void* value);
 void xpc_array_set_string(xpc_object_t xarray, size_t index, const char *string);
 void xpc_array_set_uint64(xpc_object_t xarray, size_t index, uint64_t value);

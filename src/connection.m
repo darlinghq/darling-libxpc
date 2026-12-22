@@ -18,6 +18,7 @@
  */
 
 #include <mach/notify.h>
+#import <xpc/objects/bundle.h>
 #import <xpc/objects/connection.h>
 #import <xpc/objects/dictionary.h>
 #import <xpc/objects/endpoint.h>
