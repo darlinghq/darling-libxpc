@@ -85,6 +85,12 @@ static struct value_s null_object, true_object, false_object;
 @implementation xpc_int64
 - (instancetype)initWithValue: (int64_t)value { ((struct value_s*)self)->integer = value; return self; }
 @end
+@interface xpc_uint64 : xpc_value
+- (instancetype)initWithValue: (uint64_t)value;
+@end
+@implementation xpc_uint64
+- (instancetype)initWithValue: (uint64_t)value { ((struct value_s*)self)->integer = value; return self; }
+@end
 @interface xpc_double : xpc_value
 - (instancetype)initWithValue: (double)value;
 @end
