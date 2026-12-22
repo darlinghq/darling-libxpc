@@ -174,20 +174,17 @@ xpc_object_t place_hold_on_real_loginwindow(void) {
 	return NULL;
 };
 
-static int readEntitlementBlob(audit_token_t* token, void* buffer, size_t size) {
+static int readEntitlementBlob(pid_t pid, audit_token_t* token, void* buffer, size_t size) {
 	if (token) {
 		return csops_audittoken((pid_t)token->val[5], CS_OPS_ENTITLEMENTS_BLOB, buffer, size, token);
 	}
-	return csops(0, CS_OPS_ENTITLEMENTS_BLOB, buffer, size);
+	return csops(pid, CS_OPS_ENTITLEMENTS_BLOB, buffer, size);
 }
 
-static xpc_object_t copyEntitlement(audit_token_t* token, const char* name) {
-	if (!name || !*name) {
-		return NULL;
-	}
-
+// Returns a dictionary the caller owns, or NULL. A pid of 0 means the calling process.
+static xpc_object_t copyEntitlements(pid_t pid, audit_token_t* token) {
 	CS_GenericBlob header = {0};
-	if (readEntitlementBlob(token, &header, sizeof(header)) != -1 || errno != ERANGE) {
+	if (readEntitlementBlob(pid, token, &header, sizeof(header)) != -1 || errno != ERANGE) {
 		return NULL;
 	}
 
@@ -195,29 +192,42 @@ static xpc_object_t copyEntitlement(audit_token_t* token, const char* name) {
 	if (length <= sizeof(header)) {
 		return NULL;
 	}
-	CS_GenericBlob* blob = malloc(length);
+	// zeroed: the read succeeds without writing if the process no longer has entitlements
+	CS_GenericBlob* blob = calloc(1, length);
 	if (!blob) {
 		return NULL;
 	}
 
 	xpc_object_t entitlements = NULL;
-	if (readEntitlementBlob(token, blob, length) == 0 &&
+	if (readEntitlementBlob(pid, token, blob, length) == 0 &&
 			ntohl(blob->magic) == CSMAGIC_EMBEDDED_ENTITLEMENTS &&
 			ntohl(blob->length) == length) {
 		entitlements = xpc_create_from_plist(blob->data, length - sizeof(header));
 	}
 	free(blob);
 
-	xpc_object_t value = NULL;
-	if (entitlements) {
-		if (xpc_get_type(entitlements) == (xpc_type_t)XPC_TYPE_DICTIONARY) {
-			value = xpc_dictionary_get_value(entitlements, name);
-			if (value) {
-				xpc_retain(value);
-			}
-		}
+	if (entitlements && xpc_get_type(entitlements) != (xpc_type_t)XPC_TYPE_DICTIONARY) {
 		xpc_release(entitlements);
+		return NULL;
 	}
+	return entitlements;
+}
+
+static xpc_object_t copyEntitlement(audit_token_t* token, const char* name) {
+	if (!name || !*name) {
+		return NULL;
+	}
+
+	xpc_object_t entitlements = copyEntitlements(0, token);
+	if (!entitlements) {
+		return NULL;
+	}
+
+	xpc_object_t value = xpc_dictionary_get_value(entitlements, name);
+	if (value) {
+		xpc_retain(value);
+	}
+	xpc_release(entitlements);
 	return value;
 }
 
@@ -243,9 +253,11 @@ xpc_object_t xpc_copy_entitlements_data_for_token(audit_token_t* token) {
 
 XPC_EXPORT
 xpc_object_t xpc_copy_entitlements_for_pid(pid_t pid) {
-	// returns a dictionary
-	xpc_stub();
-	return NULL;
+	// csops() would answer for the caller when given 0
+	if (pid <= 0) {
+		return NULL;
+	}
+	return copyEntitlements(pid, NULL);
 };
 
 XPC_EXPORT
