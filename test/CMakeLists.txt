@@ -183,6 +183,9 @@ target_compile_options(libxpc_test_sync_audit_token PRIVATE
 	-Werror=int-conversion
 )
 install(TARGETS libxpc_test_sync_audit_token DESTINATION libexec/darling/usr/libexec)
+add_darling_executable(libxpc_test_entitlements_for_pid entitlements-for-pid.c)
+target_compile_options(libxpc_test_entitlements_for_pid PRIVATE -U__XPC_BUILDING_XPC__ -Werror=implicit-function-declaration)
+install(TARGETS libxpc_test_entitlements_for_pid DESTINATION libexec/darling/usr/libexec)
 add_darling_executable(libxpc_test_connection_cancel_checkin_race connection-cancel-checkin-race.c)
 
 target_link_libraries(libxpc_test_connection_cancel_checkin_race
