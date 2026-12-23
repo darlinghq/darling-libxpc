@@ -23,6 +23,7 @@
 #import <xpc/private/bundle.h>
 #import <xpc/util.h>
 #import <xpc/xpc.h>
+#import <xpc/connection.h>
 #import <xpc/launchd_defs.h>
 #import <xpc/private/pipe.h>
 #import <bootstrap.h>
