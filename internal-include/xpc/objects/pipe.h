@@ -64,6 +64,7 @@ struct xpc_pipe_s {
 
 - (instancetype)initForService: (const char*)serviceName withFlags: (uint64_t)flags;
 - (instancetype)initWithPort: (mach_port_t)port flags: (uint64_t)flags;
+- (instancetype)initWithPort: (mach_port_t)port flags: (uint64_t)flags launchd: (BOOL)launchd;
 
 - (int)sendMessage: (XPC_CLASS(dictionary)*)message withSynchronousReply: (xpc_object_t*)reply flags: (uint64_t)flags;
 - (int)sendMessage: (XPC_CLASS(dictionary)*)message withReplyPort: (mach_port_t)replyPort;
@@ -73,5 +74,14 @@ struct xpc_pipe_s {
 - (void)invalidate;
 
 @end
+
+/**
+ * A pipe for routines that a launchd receives on `port` (the bootstrap port or
+ * a per-user launchd's port), sent straight to the port.
+ */
+__BEGIN_DECLS
+__attribute__((visibility("hidden")))
+xpc_pipe_t xpc_pipe_create_for_launchd_port(mach_port_t port);
+__END_DECLS
 
 #endif // _XPC_OBJECTS_PIPE_H_

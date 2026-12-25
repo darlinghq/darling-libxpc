@@ -420,6 +420,11 @@ out:
 
 - (instancetype)initWithPort: (mach_port_t)port flags: (uint64_t)flags
 {
+	return [self initWithPort: port flags: flags launchd: MACH_PORT_VALID(port) && port == bootstrap_port];
+}
+
+- (instancetype)initWithPort: (mach_port_t)port flags: (uint64_t)flags launchd: (BOOL)launchd
+{
 	if (self = [super init]) {
 		XPC_THIS_DECL(pipe);
 
@@ -432,11 +437,11 @@ out:
 
 		this->checkin_port = port;
 
-		if (MACH_PORT_VALID(port) && port == bootstrap_port) {
+		if (launchd) {
 			// launchd is not an XPC listener: it receives pipe routines
-			// directly on the bootstrap port (`xpc_pipe_try_receive` on its
-			// port set) and never sees a checkin, so messages go straight to
-			// the port.
+			// directly on its ports, such as the bootstrap port
+			// (`xpc_pipe_try_receive` on its port set), and never sees a
+			// checkin, so messages go straight to the port.
 			if (xpc_mach_port_retain_send(port) != KERN_SUCCESS) {
 				[self release];
 				return nil;
@@ -843,6 +848,10 @@ XPC_EXPORT
 xpc_pipe_t xpc_pipe_create_from_port(mach_port_t port, uint64_t flags) {
 	return [[XPC_CLASS(pipe) alloc] initWithPort: port flags: flags];
 };
+
+xpc_pipe_t xpc_pipe_create_for_launchd_port(mach_port_t port) {
+	return [[XPC_CLASS(pipe) alloc] initWithPort: port flags: 0 launchd: YES];
+}
 
 XPC_EXPORT
 int xpc_pipe_routine_reply(xpc_object_t xdict) {
