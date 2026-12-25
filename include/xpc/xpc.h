@@ -32,6 +32,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <uuid/uuid.h>
 
 #define __XPC_INDIRECT__
 #include <xpc/base.h>
@@ -171,6 +172,13 @@ void xpc_array_append_value(xpc_object_t xarray, xpc_object_t value);
 bool xpc_array_apply(xpc_object_t xarray, xpc_array_applier_t applier);
 #endif /* __BLOCKS__ */
 size_t xpc_array_get_count(xpc_object_t xarray);
+xpc_connection_t xpc_array_create_connection(xpc_object_t xarray, size_t index);
+int xpc_array_dup_fd(xpc_object_t xarray, size_t index);
+xpc_object_t xpc_array_get_array(xpc_object_t xarray, size_t index);
+bool xpc_array_get_bool(xpc_object_t xarray, size_t index);
+int64_t xpc_array_get_date(xpc_object_t xarray, size_t index);
+xpc_object_t xpc_array_get_dictionary(xpc_object_t xarray, size_t index);
+double xpc_array_get_double(xpc_object_t xarray, size_t index);
 const void * xpc_array_get_data(xpc_object_t xarray, size_t index, size_t *length);
 void* _Nullable xpc_array_get_pointer(xpc_object_t xarray, size_t index);
 const char * xpc_array_get_string(xpc_object_t xarray, size_t index);
@@ -178,11 +186,17 @@ uint64_t xpc_array_get_uint64(xpc_object_t xarray, size_t index);
 int64_t xpc_array_get_int64(xpc_object_t xarray, size_t index);
 const uint8_t * xpc_array_get_uuid(xpc_object_t xarray, size_t index);
 xpc_object_t xpc_array_get_value(xpc_object_t xarray, size_t index);
+void xpc_array_set_bool(xpc_object_t xarray, size_t index, bool value);
+void xpc_array_set_connection(xpc_object_t xarray, size_t index, xpc_connection_t connection);
 void xpc_array_set_data(xpc_object_t xarray, size_t index, const void *bytes, size_t length);
+void xpc_array_set_date(xpc_object_t xarray, size_t index, int64_t value);
+void xpc_array_set_double(xpc_object_t xarray, size_t index, double value);
+void xpc_array_set_fd(xpc_object_t xarray, size_t index, int fd);
 void xpc_array_set_int64(xpc_object_t xarray, size_t index, int64_t value);
 void xpc_array_set_pointer(xpc_object_t xarray, size_t index, void* value);
 void xpc_array_set_string(xpc_object_t xarray, size_t index, const char *string);
 void xpc_array_set_uint64(xpc_object_t xarray, size_t index, uint64_t value);
+void xpc_array_set_uuid(xpc_object_t xarray, size_t index, const uuid_t uuid);
 void xpc_array_set_value(xpc_object_t xarray, size_t index, xpc_object_t value);
 
 #if __BLOCKS__
@@ -192,6 +206,8 @@ xpc_object_t xpc_dictionary_create_reply(xpc_object_t original);
 int xpc_dictionary_dup_fd(xpc_object_t xdict, const char *key);
 bool xpc_dictionary_get_bool(xpc_object_t xdict, const char *key);
 size_t xpc_dictionary_get_count(xpc_object_t xdict);
+xpc_object_t xpc_dictionary_get_array(xpc_object_t xdict, const char *key);
+int64_t xpc_dictionary_get_date(xpc_object_t xdict, const char *key);
 const void * xpc_dictionary_get_data(xpc_object_t xdict, const char *key, size_t *length);
 xpc_object_t xpc_dictionary_get_dictionary(xpc_object_t xdict, const char *key);
 double xpc_dictionary_get_double(xpc_object_t xdict, const char *key);
@@ -202,7 +218,9 @@ uint64_t xpc_dictionary_get_uint64(xpc_object_t xdict, const char *key);
 const uint8_t * xpc_dictionary_get_uuid(xpc_object_t xdict, const char *key);
 xpc_object_t xpc_dictionary_get_value(xpc_object_t xdict, const char *key);
 void xpc_dictionary_set_bool(xpc_object_t xdict, const char *key, bool value);
+void xpc_dictionary_set_connection(xpc_object_t xdict, const char *key, xpc_connection_t connection);
 void xpc_dictionary_set_data(xpc_object_t xdict, const char *key, const void *bytes, size_t length);
+void xpc_dictionary_set_date(xpc_object_t xdict, const char *key, int64_t value);
 void xpc_dictionary_set_double(xpc_object_t xdict, const char *key, double value);
 void xpc_dictionary_set_fd(xpc_object_t xdict, const char *key, int fd);
 void xpc_dictionary_set_int64(xpc_object_t xdict, const char *key, int64_t value);
