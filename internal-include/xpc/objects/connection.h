@@ -115,6 +115,12 @@ struct xpc_connection_s {
 
 	// Set at creation and preserved across reconnects.
 	bool requires_privileged_service;
+	// The code signing requirement peers must meet, or NULL. Set before the
+	// connection is activated.
+	void* peer_requirement;
+	// A server peer that did not meet its listener's requirement: it is never
+	// handed out, and what it sends is dropped.
+	bool peer_refused;
 
 	//
 	// other

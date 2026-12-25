@@ -43,6 +43,7 @@ set(xpc_sources
 	src/bundle.m
 	src/coalition.m
 	src/connection.m
+	src/peer_requirement.c
 	src/data.m
 	src/date.m
 	src/dictionary.m
