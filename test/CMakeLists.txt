@@ -206,6 +206,8 @@ foreach(xpc_client_test
 	pending_reply_after_release
 	cancel_notifies_peer
 	framework_xpc_services
+	framework_xpc_instances
+	bs_named
 	reply_remote_connection
 	handler_lifetime
 	handler_race
@@ -215,5 +217,6 @@ foreach(xpc_client_test
 	connection_cancel_queued_checkin
 	connection_cancel_checkin_race
 )
-	target_compile_options(libxpc_test_${xpc_client_test} PRIVATE -U__XPC_BUILDING_XPC__)
+	# An undeclared function returns int, which truncates the object pointers that libxpc returns.
+	target_compile_options(libxpc_test_${xpc_client_test} PRIVATE -U__XPC_BUILDING_XPC__ -Werror=implicit-function-declaration)
 endforeach()
