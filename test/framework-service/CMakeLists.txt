@@ -1,9 +1,11 @@
 # XPCTestFramework.framework: a framework that holds XPC services, for
-# framework-xpc-services.c and framework-xpc-instances.c. Both services run the
-# same executable; the second one declares multiple instances.
+# framework-xpc-services.c, framework-xpc-instances.c and
+# framework-xpc-user-service.c. The services run the same executable; the second
+# one declares multiple instances, the third is a "User" service.
 set(framework "libexec/darling/usr/libexec/test/xpc/XPCTestFramework.framework")
 set(service "${framework}/Versions/A/XPCServices/XPCFrameworkService.xpc")
 set(instance_service "${framework}/Versions/A/XPCServices/XPCFrameworkInstanceService.xpc")
+set(user_service "${framework}/Versions/A/XPCServices/XPCFrameworkUserService.xpc")
 
 # Its own install name: the one libxpc's directory sets for libxpc.dylib would
 # make dyld take the framework for the already loaded libxpc.
@@ -18,6 +20,8 @@ install(TARGETS libxpc_test_framework_service DESTINATION "${service}/Contents/M
 install(FILES Info.plist DESTINATION "${service}/Contents")
 install(TARGETS libxpc_test_framework_service DESTINATION "${instance_service}/Contents/MacOS")
 install(FILES Instance-Info.plist DESTINATION "${instance_service}/Contents" RENAME Info.plist)
+install(TARGETS libxpc_test_framework_service DESTINATION "${user_service}/Contents/MacOS")
+install(FILES User-Info.plist DESTINATION "${user_service}/Contents" RENAME Info.plist)
 install(FILES Framework-Info.plist DESTINATION "${framework}/Versions/A/Resources" RENAME Info.plist)
 InstallSymlink(A "${CMAKE_INSTALL_PREFIX}/${framework}/Versions/Current")
 InstallSymlink(Versions/Current/XPCTestFramework "${CMAKE_INSTALL_PREFIX}/${framework}/XPCTestFramework")

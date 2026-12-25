@@ -97,6 +97,10 @@ add_darling_executable(libxpc_test_framework_xpc_instances framework-xpc-instanc
 
 install(TARGETS libxpc_test_framework_xpc_instances DESTINATION libexec/darling/usr/libexec)
 
+add_darling_executable(libxpc_test_framework_xpc_user_service framework-xpc-user-service.c)
+
+install(TARGETS libxpc_test_framework_xpc_user_service DESTINATION libexec/darling/usr/libexec)
+
 add_darling_executable(libxpc_test_bs_named bs-named.c)
 
 target_link_libraries(libxpc_test_bs_named
