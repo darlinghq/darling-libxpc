@@ -87,21 +87,13 @@ install(TARGETS libxpc_test_pending_reply_after_release DESTINATION libexec/darl
 
 add_subdirectory(framework-service)
 
+# Linked with libxpc.dylib, not xpc_static: the framework's services are found
+# through the dylib's watch of loaded images.
 add_darling_executable(libxpc_test_framework_xpc_services framework-xpc-services.c)
-
-target_link_libraries(libxpc_test_framework_xpc_services
-	xpc_static
-	objc
-)
 
 install(TARGETS libxpc_test_framework_xpc_services DESTINATION libexec/darling/usr/libexec)
 
 add_darling_executable(libxpc_test_framework_xpc_instances framework-xpc-instances.c)
-
-target_link_libraries(libxpc_test_framework_xpc_instances
-	xpc_static
-	objc
-)
 
 install(TARGETS libxpc_test_framework_xpc_instances DESTINATION libexec/darling/usr/libexec)
 

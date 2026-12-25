@@ -5,13 +5,15 @@ set(framework "libexec/darling/usr/libexec/test/xpc/XPCTestFramework.framework")
 set(service "${framework}/Versions/A/XPCServices/XPCFrameworkService.xpc")
 set(instance_service "${framework}/Versions/A/XPCServices/XPCFrameworkInstanceService.xpc")
 
+# Its own install name: the one libxpc's directory sets for libxpc.dylib would
+# make dyld take the framework for the already loaded libxpc.
+set(DYLIB_INSTALL_NAME "/usr/libexec/test/xpc/XPCTestFramework.framework/Versions/A/XPCTestFramework")
 add_darling_library(libxpc_test_framework SHARED framework.c)
 set_target_properties(libxpc_test_framework PROPERTIES OUTPUT_NAME "XPCTestFramework" PREFIX "" SUFFIX "")
 install(TARGETS libxpc_test_framework DESTINATION "${framework}/Versions/A")
 
 add_darling_executable(libxpc_test_framework_service service.c)
 set_target_properties(libxpc_test_framework_service PROPERTIES OUTPUT_NAME "XPCFrameworkService")
-target_link_libraries(libxpc_test_framework_service xpc_static objc)
 install(TARGETS libxpc_test_framework_service DESTINATION "${service}/Contents/MacOS")
 install(FILES Info.plist DESTINATION "${service}/Contents")
 install(TARGETS libxpc_test_framework_service DESTINATION "${instance_service}/Contents/MacOS")
