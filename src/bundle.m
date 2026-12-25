@@ -18,6 +18,7 @@
  */
 
 #import <xpc/objects/bundle.h>
+#import <xpc/objects/pipe.h>
 #import <xpc/objects/string.h>
 #import <xpc/objects/dictionary.h>
 #import <xpc/objects/array.h>
@@ -563,8 +564,15 @@ static void image_added(const struct mach_header* header, intptr_t slide) {
 	note_services_directory(resolved);
 }
 
-static int add_services_directory(const char* dir) {
-	xpc_pipe_t pipe = xpc_pipe_create_from_port(bootstrap_port, 0);
+// The MIG client of launchd's job subsystem, in liblaunch.
+extern kern_return_t vproc_mig_lookup_per_user_context(mach_port_t bp, uid_t which_user, mach_port_t* per_user_context);
+
+// launchd's answer to a request that the caller's per-user launchd handles
+// (VPROC_ERR_TRY_PER_USER).
+#define LAUNCHD_ERR_TRY_PER_USER 1099
+
+static int add_services_directory_with_launchd(mach_port_t port, const char* dir) {
+	xpc_pipe_t pipe = xpc_pipe_create_for_launchd_port(port);
 	if (!pipe) {
 		return EPIPE;
 	}
@@ -584,6 +592,24 @@ static int add_services_directory(const char* dir) {
 	if (reply) {
 		xpc_release(reply);
 	}
+	return status;
+}
+
+static int add_services_directory(const char* dir) {
+	int status = add_services_directory_with_launchd(bootstrap_port, dir);
+	if (status != LAUNCHD_ERR_TRY_PER_USER) {
+		return status;
+	}
+
+	// The process's lookups go to its per-user launchd (bootstrap_look_up3
+	// does the same), so its domain is kept there.
+	mach_port_t per_user = MACH_PORT_NULL;
+	kern_return_t kr = vproc_mig_lookup_per_user_context(bootstrap_port, 0, &per_user);
+	if (kr != KERN_SUCCESS || !MACH_PORT_VALID(per_user)) {
+		return ESRCH;
+	}
+	status = add_services_directory_with_launchd(per_user, dir);
+	mach_port_deallocate(mach_task_self(), per_user);
 	return status;
 }
 
