@@ -234,7 +234,7 @@ XPC_CLASS_HEADER(dictionary);
 	if (entry != NULL) {
 		XPC_CLASS(object)* old = entry->object;
 		entry->object = xpc_retain_for_collection(object);
-		[old release];
+		xpc_release_for_collection(old);
 		return;
 	}
 
@@ -261,6 +261,7 @@ XPC_CLASS_HEADER(dictionary);
 
 	[self removeEntry: entry];
 
+	xpc_release_for_collection(entry->object);
 	free(entry);
 }
 
