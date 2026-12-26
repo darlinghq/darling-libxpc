@@ -281,7 +281,8 @@ error_out:
 		goto error_out;
 	}
 
-	if (![serializer writeU32: self.byteLength]) {
+	// the length on the wire counts the terminating NUL
+	if (![serializer writeU32: self.byteLength + 1]) {
 		goto error_out;
 	}
 
