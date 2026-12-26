@@ -127,7 +127,8 @@ install(TARGETS libxpc_test_dictionary_reply libxpc_test_dictionary_pipe_reply
 
 # Receives large data laid out as libxpc on macOS sends it, through the installed libxpc.
 add_darling_executable(libxpc_test_large_data_wire large-data-wire.c)
-install(TARGETS libxpc_test_large_data_wire DESTINATION libexec/darling/usr/libexec)
+add_darling_executable(libxpc_test_string_wire string-wire.c)
+install(TARGETS libxpc_test_large_data_wire libxpc_test_string_wire DESTINATION libexec/darling/usr/libexec)
 
 add_darling_executable(libxpc_test_shmem_unaligned shmem-unaligned.c)
 install(TARGETS libxpc_test_shmem_unaligned DESTINATION libexec/darling/usr/libexec)
