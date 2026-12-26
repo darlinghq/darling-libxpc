@@ -42,6 +42,7 @@ KEY_DEF(GROUP_NAME, "ActivityGroupName");
 KEY_DEF(MAY_REBOOT_DEVICE, "MayRebootDevice");
 KEY_DEF(POST_INSTALL, "PostInstall");
 KEY_DEF(POWER_NAP, "PowerNap");
+KEY_DEF(PREVENT_DEVICE_SLEEP, "PreventsDeviceSleep");
 XPC_EXPORT const char* const XPC_ACTIVITY_RANDOM_INITIAL_DELAY = "RandomInitialDelay";
 KEY_DEF(REPEATING, "Repeating");
 KEY_DEF(REPLY_ENDPOINT, "_ReplyEndpoint");
