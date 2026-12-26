@@ -575,15 +575,20 @@ out:
 		goto out;
 	}
 
+	BOOL asReply = contents.isReply;
 	message = [serializer finalizeWithRemotePort: MACH_PORT_VALID(contents.outgoingPort) ? contents.outgoingPort : this->send_port
 	                                   localPort: replyPort
-	                                     asReply: contents.isReply
+	                                     asReply: asReply
 	                              expectingReply: YES];
 	if (!message) {
 		// could either be invalid arguments or insufficient memory,
 		// but at this point, insufficient memory is more likely
 		status = ENOMEM;
 		goto out;
+	}
+	// The message now owns the send-once right.
+	if (asReply) {
+		contents.outgoingPort = MACH_PORT_NULL;
 	}
 
 	message = [message retain];
@@ -665,15 +670,20 @@ out:
 		goto out;
 	}
 
+	BOOL asReply = contents.isReply;
 	message = [serializer finalizeWithRemotePort: MACH_PORT_VALID(contents.outgoingPort) ? contents.outgoingPort : this->send_port
 	                                   localPort: replyPort
-	                                     asReply: contents.isReply
+	                                     asReply: asReply
 	                              expectingReply: YES];
 	if (!message) {
 		// could either be invalid arguments or insufficient memory,
 		// but at this point, insufficient memory is more likely
 		status = ENOMEM;
 		goto out;
+	}
+	// The message now owns the send-once right.
+	if (asReply) {
+		contents.outgoingPort = MACH_PORT_NULL;
 	}
 
 	message = [message retain];
@@ -781,15 +791,20 @@ out:
 		goto out;
 	}
 
+	BOOL asReply = contents.isReply;
 	message = [serializer finalizeWithRemotePort: MACH_PORT_VALID(contents.outgoingPort) ? contents.outgoingPort : this->send_port
 	                                   localPort: MACH_PORT_NULL
-	                                     asReply: contents.isReply
+	                                     asReply: asReply
 	                              expectingReply: NO];
 	if (!message) {
 		// could either be invalid arguments or insufficient memory,
 		// but at this point, insufficient memory is more likely
 		status = ENOMEM;
 		goto out;
+	}
+	// The message now owns the send-once right.
+	if (asReply) {
+		contents.outgoingPort = MACH_PORT_NULL;
 	}
 
 	message = [message retain];

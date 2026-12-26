@@ -155,7 +155,7 @@ XPC_CLASS_HEADER(array);
 
 	XPC_CLASS(object)* old = this->array[index];
 	this->array[index] = xpc_retain_for_collection(object);
-	[old release];
+	xpc_release_for_collection(old);
 }
 
 - (void)enumerateObjectsUsingBlock: (void (^)(XPC_CLASS(object)* object, NSUInteger index, BOOL* stop))block
