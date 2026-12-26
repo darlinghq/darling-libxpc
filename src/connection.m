@@ -355,6 +355,7 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 				[message retain]; // because the deserializer consumes a reference on the message
 				dict = [XPC_CLASS(deserializer) process: message magic: connection_message_magic(this)];
 				if (!dict) {
+					xpc_release(self);
 					return;
 				}
 				dict.associatedConnection = self;
