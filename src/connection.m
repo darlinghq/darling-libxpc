@@ -25,6 +25,7 @@
 #import <xpc/util.h>
 #import <xpc/private.h>
 #import <xpc/connection.h>
+#include "xpc_requirement.h"
 #include <pthread/pthread.h>
 #include <bootstrap.h>
 #include <xpc/serialization.h>
@@ -311,7 +312,14 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 				}
 				[self addServerPeer: serverPeer]; // takes ownership of the server peer connection
 
-				call_event_handler(self, serverPeer);
+				if (this->peer_requirement && !_xpc_requirement_met(this->peer_requirement, token)) {
+					xpc_log(connection, "connection %p: peer does not meet the code signing requirement", self);
+					((struct xpc_connection_s*)serverPeer)->peer_refused = true;
+					xpc_connection_set_event_handler((xpc_connection_t)serverPeer, ^(xpc_object_t object) {});
+					xpc_connection_resume((xpc_connection_t)serverPeer);
+				} else {
+					call_event_handler(self, serverPeer);
+				}
 				xpc_release(self);
 			} else {
 				XPC_CLASS(dictionary)* dict = nil;
@@ -328,6 +336,20 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 
 				if (token) {
 					[self setRemoteCredentials: token];
+				}
+
+				// Destroying a message ends its reply with an interruption.
+				if (this->peer_refused) {
+					mach_msg_destroy(header);
+					xpc_release(self);
+					return;
+				}
+
+				if (this->peer_requirement && !_xpc_requirement_met(this->peer_requirement, token)) {
+					mach_msg_destroy(header);
+					call_event_handler(self, XPC_ERROR_PEER_CODE_SIGNING_REQUIREMENT);
+					xpc_release(self);
+					return;
 				}
 
 				[message retain]; // because the deserializer consumes a reference on the message
@@ -519,6 +541,13 @@ static void dmxh_async_reply_handler(void* self_context, dispatch_mach_reason_t 
 				} else {
 					result = XPC_ERROR_CONNECTION_INVALID;
 				}
+				goto handle_it;
+			}
+
+			if (this->peer_requirement &&
+			    !_xpc_requirement_met(this->peer_requirement, hasAuditToken ? &replyAuditToken : NULL)) {
+				mach_msg_destroy(header);
+				result = XPC_ERROR_PEER_CODE_SIGNING_REQUIREMENT;
 				goto handle_it;
 			}
 
@@ -777,6 +806,7 @@ OS_OBJECT_USES_XREF_DISPOSE();
 
 	free(this->service_name);
 	free(this->invalidation_reason);
+	_xpc_requirement_release(this->peer_requirement);
 
 	pthread_rwlock_destroy(&this->activated_lock);
 	pthread_rwlock_destroy(&this->server_peers_lock);
@@ -1401,6 +1431,12 @@ invalid_out:
 		[self setRemoteCredentials: &replyAuditToken];
 	}
 
+	if (this->peer_requirement &&
+	    !_xpc_requirement_met(this->peer_requirement, hasAuditToken ? &replyAuditToken : NULL)) {
+		mach_msg_destroy(header);
+		return XPC_ERROR_PEER_CODE_SIGNING_REQUIREMENT;
+	}
+
 	@autoreleasepool {
 		// give it its own autoreleasepool to reduce memory usage
 		// (to ensure that the serializer from before is released)
@@ -1526,6 +1562,36 @@ xpc_object_t xpc_connection_send_message_with_reply_sync(xpc_connection_t xconn,
 	}
 	return NULL;
 };
+
+XPC_EXPORT
+int xpc_connection_set_peer_code_signing_requirement(xpc_connection_t xconn, const char* requirement) {
+	TO_OBJC_CHECKED(connection, xconn, conn) {
+		struct xpc_connection_s* this = (struct xpc_connection_s*)conn;
+		void* compiled = _xpc_requirement_create(requirement);
+		if (!compiled) {
+			return EINVAL;
+		}
+		_xpc_requirement_release(this->peer_requirement);
+		this->peer_requirement = compiled;
+		return 0;
+	}
+	return EINVAL;
+}
+
+// For Foundation's service listener, whose peers arrive from xpc_main already
+// connected: whether the process at the other end meets the requirement.
+XPC_EXPORT
+bool _xpc_connection_peer_meets_requirement(xpc_connection_t xconn, const char* requirement) {
+	void* compiled = _xpc_requirement_create(requirement);
+	if (!compiled) {
+		return false;
+	}
+	audit_token_t token;
+	xpc_connection_get_audit_token(xconn, &token);
+	bool met = _xpc_requirement_met(compiled, &token);
+	_xpc_requirement_release(compiled);
+	return met;
+}
 
 XPC_EXPORT
 void xpc_connection_cancel(xpc_connection_t xconn) {
