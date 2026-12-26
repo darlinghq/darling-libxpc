@@ -44,6 +44,10 @@ XPC_CLASS_HEADER(dictionary);
 	if (this->owns_incoming_reply) {
 		xpc_mach_port_release_send_once(this->incoming_port);
 	}
+	if (this->owns_outgoing_reply) {
+		// a reply that was never sent; this tells the sender that none will come
+		xpc_mach_port_release_send_once(this->outgoing_port);
+	}
 	while (!LIST_EMPTY(&this->head)) {
 		xpc_dictionary_entry_t entry = LIST_FIRST(&this->head);
 		[self removeEntry: entry];
@@ -128,6 +132,7 @@ XPC_CLASS_HEADER(dictionary);
 {
 	XPC_THIS_DECL(dictionary);
 	this->outgoing_port = outgoingPort;
+	this->owns_outgoing_reply = false;
 }
 
 - (BOOL)expectsReply
@@ -506,7 +511,9 @@ xpc_object_t xpc_dictionary_create_reply(xpc_object_t xorig) {
 				return NULL;
 			}
 
-			dict.outgoingPort = orig.incomingPort;
+			struct xpc_dictionary_s* reply = (struct xpc_dictionary_s*)dict;
+			reply->outgoing_port = request->incoming_port;
+			reply->owns_outgoing_reply = request->owns_incoming_reply;
 			orig.incomingPort = MACH_PORT_NULL;
 
 			// xpc_dictionary_get_remote_connection also reports the peer on the reply.

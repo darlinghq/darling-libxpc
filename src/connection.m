@@ -1347,12 +1347,17 @@ invalid_out:
 			xpc_abort("failed to serialize dictionary");
 		}
 
+		BOOL asReply = contents.isReply;
 		message = [serializer finalizeWithRemotePort: MACH_PORT_VALID(contents.outgoingPort) ? contents.outgoingPort : this->send_port
 		                                   localPort: replyPort
-		                                     asReply: contents.isReply
+		                                     asReply: asReply
 		                              expectingReply: YES];
 		if (!message) {
 			xpc_abort("failed to finalize message");
+		}
+		// The message now owns the send-once right.
+		if (asReply) {
+			contents.outgoingPort = MACH_PORT_NULL;
 		}
 
 		context = xpc_connection_reply_context_create(self, handler, queue);
@@ -1389,12 +1394,17 @@ invalid_out:
 			xpc_abort("failed to serialize dictionary");
 		}
 
+		BOOL asReply = contents.isReply;
 		message = [serializer finalizeWithRemotePort: MACH_PORT_VALID(contents.outgoingPort) ? contents.outgoingPort : this->send_port
 		                                   localPort: MACH_PORT_NULL // let the channel manage the reply port
-		                                     asReply: contents.isReply
+		                                     asReply: asReply
 		                              expectingReply: YES];
 		if (!message) {
 			xpc_abort("failed to finalize message");
+		}
+		// The message now owns the send-once right.
+		if (asReply) {
+			contents.outgoingPort = MACH_PORT_NULL;
 		}
 
 		reply = dispatch_mach_send_with_result_and_wait_for_reply(this->mach_ctx, message, 0, 0, &sendResult, &sendError);

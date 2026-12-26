@@ -44,6 +44,7 @@ struct xpc_dictionary_s {
 	XPC_CLASS(connection)* associatedConnection;
 	mach_port_t incoming_port;
 	bool owns_incoming_reply;
+	bool owns_outgoing_reply;
 	mach_port_t outgoing_port;
 	audit_token_t associated_audit_token;
 	uint64_t remote_connection_token;
