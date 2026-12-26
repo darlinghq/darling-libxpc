@@ -120,6 +120,9 @@ target_link_libraries(libxpc_test_reply_remote_connection
 install(TARGETS libxpc_test_reply_remote_connection DESTINATION libexec/darling/usr/libexec)
 
 # Exercise the installed libxpc and its actual Mach transport.
+add_darling_executable(libxpc_test_decode_lifetime decode-lifetime.c)
+install(TARGETS libxpc_test_decode_lifetime DESTINATION libexec/darling/usr/libexec)
+
 add_darling_executable(libxpc_test_dictionary_reply dictionary-reply.c)
 add_darling_executable(libxpc_test_dictionary_pipe_reply dictionary-pipe-reply.c)
 install(TARGETS libxpc_test_dictionary_reply libxpc_test_dictionary_pipe_reply
@@ -230,6 +233,7 @@ foreach(xpc_client_test
 	null_mach_ctx
 	connection_cancel_queued_checkin
 	connection_cancel_checkin_race
+	decode_lifetime
 	send_cancel_race
 )
 	# An undeclared function returns int, which truncates the object pointers that libxpc returns.
