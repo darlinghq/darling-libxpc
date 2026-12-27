@@ -217,6 +217,20 @@ static void set_lookup_invalidation(XPC_CLASS(connection)* self, kern_return_t s
 	set_invalidation_reason(self, reason);
 }
 
+// The error for a request whose reply cannot come any more. A connection that can connect again is only interrupted: one
+// to a named service, and one made from an endpoint that was not cancelled here. A listener that cannot be reached, and
+// the end of a server's peer, make it invalid.
+static xpc_object_t lost_reply_error(XPC_CLASS(connection)* self) {
+	XPC_THIS_DECL(connection);
+	if (atomic_load_explicit(&this->lookup_failed, memory_order_acquire)) {
+		return XPC_ERROR_CONNECTION_INVALID;
+	}
+	if (this->service_name) {
+		return XPC_ERROR_CONNECTION_INTERRUPTED;
+	}
+	return (this->is_server_peer || atomic_load_explicit(&this->cancel_called, memory_order_acquire)) ? XPC_ERROR_CONNECTION_INVALID : XPC_ERROR_CONNECTION_INTERRUPTED;
+}
+
 // Calls the event handler that is current when the event is delivered. The block is retained under the same lock that
 // replacing it takes, so a replacement (from another thread, or from inside the handler itself) cannot free it between
 // being read and being retained, and it outlives its own body: what it captured stays alive until it returns.
@@ -433,13 +447,13 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 			// servers don't register for no-senders notifications
 			xpc_assert(!this->is_listener);
 
-			if (this->is_server_peer || !this->service_name) {
-				// server peers and clients of anonymous servers cannot reconnect
-				set_invalidation_reason(self, this->is_server_peer ? "Client is gone" : "Server is gone");
+			if (this->is_server_peer) {
+				// server peers cannot reconnect
+				set_invalidation_reason(self, "Client is gone");
 				dispatch_mach_cancel(this->mach_ctx);
-			} else if (this->service_name) {
-				// client of named server
-				// we can reconnect
+			} else {
+				// client of a named server or of an endpoint
+				// we can reconnect; the checkin message goes out with the next message
 				XPC_CLASS(serializer)* serializer = [[[XPC_CLASS(serializer) alloc] initWithoutHeader] autorelease];
 				dispatch_mach_msg_t checkinMessage = NULL;
 
@@ -481,6 +495,7 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 
 static bool dmxh_direct_message_handler(void* context, dispatch_mach_reason_t reason, dispatch_mach_msg_t message, mach_error_t error) {
 	XPC_CLASS(connection)* self = context;
+	XPC_THIS_DECL(connection);
 
 	xpc_log_debug(connection, "connection %p: direct message handler got event %lu (%s)\n", self, reason, reason_to_string(reason));
 
@@ -488,6 +503,12 @@ static bool dmxh_direct_message_handler(void* context, dispatch_mach_reason_t re
 		case DISPATCH_MACH_MESSAGE_SEND_FAILED: /* fallthrough */
 		case DISPATCH_MACH_MESSAGE_NOT_SENT: {
 			mach_msg_header_t* header = dispatch_mach_msg_get_msg(message, NULL);
+			if (header->msgh_id == XPC_MSGH_ID_CHECKIN && error == MACH_SEND_INVALID_DEST && !this->service_name) {
+				// the listener of the endpoint is gone. the requests that wait for the checkin message fail after this
+				atomic_store_explicit(&this->lookup_failed, true, memory_order_release);
+				set_invalidation_reason(self, "Server is gone");
+				dispatch_mach_cancel(this->mach_ctx);
+			}
 			handle_send_result(message, reason, error, MACH_MSGH_BITS_LOCAL(header->msgh_bits) & MACH_MSG_TYPE_MAKE_SEND_ONCE);
 			return true;
 		} break;
@@ -537,10 +558,10 @@ static void dmxh_async_reply_handler(void* self_context, dispatch_mach_reason_t 
 				bool unanswered = header->msgh_id == MACH_NOTIFY_SEND_ONCE;
 				xpc_log(connection, "connection %p: async reply handler received an empty message", this);
 				mach_msg_destroy(header);
-				if (unanswered || (this->service_name && !atomic_load_explicit(&this->lookup_failed, memory_order_acquire))) {
+				if (unanswered && !atomic_load_explicit(&this->lookup_failed, memory_order_acquire)) {
 					result = XPC_ERROR_CONNECTION_INTERRUPTED;
 				} else {
-					result = XPC_ERROR_CONNECTION_INVALID;
+					result = lost_reply_error(self);
 				}
 				goto handle_it;
 			}
@@ -576,11 +597,7 @@ static void dmxh_async_reply_handler(void* self_context, dispatch_mach_reason_t 
 		case DISPATCH_MACH_ASYNC_WAITER_DISCONNECTED: {
 			xpc_log(connection, "connection %p: async reply handler was informed that we were cancelled while waiting", this);
 			mach_msg_destroy(header);
-			if (this->service_name && !atomic_load_explicit(&this->lookup_failed, memory_order_acquire)) {
-				result = XPC_ERROR_CONNECTION_INTERRUPTED;
-			} else {
-				result = XPC_ERROR_CONNECTION_INVALID;
-			}
+			result = lost_reply_error(self);
 		} break;
 
 		default: {
@@ -779,17 +796,24 @@ OS_OBJECT_USES_XREF_DISPOSE();
 
 // Gives up the rights a client or server-peer connection holds, so that the peer sees the connection
 // go away (no-senders on its receive port, dead name on the port it sends to) as soon as this one is
-// cancelled, not when the last reference is released. Listeners keep their ports: the listener's own
-// port is still asked for when making further endpoints.
+// cancelled, not when the last reference is released. An anonymous listener gives up only its receive right, so
+// that a client that connects to one of its endpoints fails instead of waiting: its own port is still asked for
+// when making further endpoints.
 - (void)releasePortsAfterCancel
 {
 	XPC_THIS_DECL(connection);
 
-	if (this->is_listener) {
+	if (this->is_listener && this->service_name) {
 		return;
 	}
 
 	pthread_rwlock_wrlock(&this->activated_lock);
+	if (this->is_listener) {
+		xpc_assumes_zero(xpc_mach_port_release_receive(this->recv_port));
+		this->recv_port = MACH_PORT_NULL;
+		pthread_rwlock_unlock(&this->activated_lock);
+		return;
+	}
 	xpc_assumes_zero(xpc_mach_port_release_send(this->send_port));
 	xpc_assumes_zero(xpc_mach_port_release_send(this->checkin_port));
 	xpc_assumes_zero(xpc_mach_port_release_receive(this->recv_port));
@@ -1251,6 +1275,15 @@ invalid_out:
 	atomic_store_explicit(&this->cancel_called, true, memory_order_release);
 	if (this->mach_ctx) {
 		dispatch_mach_cancel(this->mach_ctx);
+		if (this->is_server_peer) {
+			// a peer that is refused before it was resumed never gets DISPATCH_MACH_CANCELED
+			pthread_rwlock_rdlock(&this->activated_lock);
+			BOOL activated = this->activated;
+			pthread_rwlock_unlock(&this->activated_lock);
+			if (!activated) {
+				[self releasePortsAfterCancel];
+			}
+		}
 	} else {
 		// Without a mach channel, DISPATCH_MACH_CANCELED will not run to break a handler retain cycle.
 		Block_release(exchange_event_handler(self, NULL));
@@ -1414,11 +1447,7 @@ invalid_out:
 	}
 
 	if (!reply) {
-		if (this->service_name && !atomic_load_explicit(&this->lookup_failed, memory_order_acquire)) {
-			return XPC_ERROR_CONNECTION_INTERRUPTED;
-		} else {
-			return XPC_ERROR_CONNECTION_INVALID;
-		}
+		return lost_reply_error(self);
 	}
 
 	header = dispatch_mach_msg_get_msg(reply, NULL);
@@ -1426,10 +1455,10 @@ invalid_out:
 	if (header->msgh_size == sizeof(mach_msg_header_t)) {
 		bool unanswered = header->msgh_id == MACH_NOTIFY_SEND_ONCE;
 		mach_msg_destroy(header);
-		if (unanswered || (this->service_name && !atomic_load_explicit(&this->lookup_failed, memory_order_acquire))) {
+		if (unanswered && !atomic_load_explicit(&this->lookup_failed, memory_order_acquire)) {
 			return XPC_ERROR_CONNECTION_INTERRUPTED;
 		} else {
-			return XPC_ERROR_CONNECTION_INVALID;
+			return lost_reply_error(self);
 		}
 	}
 

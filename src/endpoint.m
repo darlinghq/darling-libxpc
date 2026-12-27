@@ -185,9 +185,9 @@ xpc_endpoint_t xpc_endpoint_create_bs_named(const char* name, uint64_t flags, ui
 	// on macOS 26.7.3 with several launchd services of the system and user domains (tier 2): every one reported 2, and a
 	// name that is not registered gave NULL. The flags argument is ignored: on macOS 26.7.3 the value 2 returned NULL for
 	// a registered service and 1 and 16 behaved like 0; nothing public says what the bits mean, so this is not copied.
-	// A connection created from this endpoint has no service name, unlike one created by name: when the service goes
-	// away it is cancelled and delivers XPC_ERROR_CONNECTION_INVALID (connection.m, DISPATCH_MACH_NO_SENDERS), where a
-	// by-name connection reconnects and delivers XPC_ERROR_CONNECTION_INTERRUPTED. Not verified on macOS.
+	// A connection created from this endpoint has no service name, unlike one created by name. Like that one it delivers
+	// XPC_ERROR_CONNECTION_INTERRUPTED when the service goes away and connects again with the next message (connection.m,
+	// DISPATCH_MACH_NO_SENDERS). Not verified on macOS for the endpoint of a named service.
 	// Test: test/bs-named.c
 	mach_port_t port = MACH_PORT_NULL;
 
