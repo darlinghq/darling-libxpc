@@ -174,6 +174,11 @@ struct xpc_connection_s {
 - (void)removeServerPeer: (XPC_CLASS(connection)*)serverPeer;
 
 /**
+ * Cancels every server peer connection that was not cancelled yet.
+ */
+- (void)cancelServerPeers;
+
+/**
  * Increments the connection's suspension count. Does not actually suspend the connection.
  *
  * @returns `YES` if the connection is now suspended as a result of this call, `NO` otherwise.

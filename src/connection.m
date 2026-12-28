@@ -412,6 +412,13 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 			// may retain the peer to finish handling cancellation asynchronously.
 			[self.parentServer removeServerPeer: self];
 
+			// QUIRK: cancelling an anonymous listener also cancels the peers that it accepted, after its own event. The
+			// documentation does not say so. Evidence: black-box observation on macOS 26.7.3 (tier 2). Not checked for the
+			// listener of a named service, which leaves its peers alone here. Test: test/listener-cancel-ends-peers.c
+			if (this->is_listener && !this->service_name) {
+				[self cancelServerPeers];
+			}
+
 			// the channel is finished with our ports; give them up now rather than in -dealloc, which may be much later
 			// if the user keeps their reference. this is what tells the other end that the connection is gone.
 			[self releasePortsAfterCancel];
@@ -1035,6 +1042,17 @@ OS_OBJECT_USES_XREF_DISPOSE();
 	index = xpc_genarr_connection_find(&this->server_peers, &serverPeer);
 	if (index != SIZE_MAX) {
 		xpc_genarr_connection_remove(&this->server_peers, index);
+	}
+	pthread_rwlock_unlock(&this->server_peers_lock);
+}
+
+- (void)cancelServerPeers
+{
+	XPC_THIS_DECL(connection);
+	// each peer leaves the array when it handles its own cancellation, which waits for this lock
+	pthread_rwlock_rdlock(&this->server_peers_lock);
+	for (size_t i = 0; i < this->server_peers.length; i++) {
+		[this->server_peers.array[i] cancel];
 	}
 	pthread_rwlock_unlock(&this->server_peers_lock);
 }
