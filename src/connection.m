@@ -1104,6 +1104,7 @@ OS_OBJECT_USES_XREF_DISPOSE();
 		}
 		if (status != KERN_SUCCESS) {
 			xpc_log_error(connection, "failed to lookup service with name \"%s\"", this->service_name);
+			set_lookup_invalidation(self, status);
 			goto invalid_out;
 		}
 	} else if (this->is_server_peer) {
@@ -1113,8 +1114,12 @@ OS_OBJECT_USES_XREF_DISPOSE();
 		xpc_assert(MACH_PORT_VALID(this->recv_port));
 	} else {
 		// client for anonymous server
-		// should already have a checkin port
-		xpc_assert(MACH_PORT_VALID(this->checkin_port));
+		// the checkin port is dead if the server went away before its endpoint arrived here.
+		// if it dies later, sending the checkin message fails (see dmxh_direct_message_handler)
+		if (!MACH_PORT_VALID(this->checkin_port)) {
+			set_invalidation_reason(self, "Server is gone");
+			goto invalid_out;
+		}
 	}
 
 	// if we have a checkin port, we need to checkin
@@ -1161,11 +1166,10 @@ error_out:
 	return;
 
 invalid_out:
-	// the named service doesn't exist, so this connection can never be established.
+	// the named service doesn't exist or the listener of the endpoint is gone, so this connection can never be established.
 	// like on macOS, report it as invalid: activate the channel without any ports and cancel it right away.
 	// the DISPATCH_MACH_CANCELED event then delivers XPC_ERROR_CONNECTION_INVALID to the event handler,
 	// and messages sent afterwards fail and have their reply handlers called.
-	set_lookup_invalidation(self, status);
 	atomic_store_explicit(&this->lookup_failed, true, memory_order_release);
 	dispatch_mach_connect(this->mach_ctx, MACH_PORT_NULL, MACH_PORT_NULL, NULL);
 	dispatch_mach_cancel(this->mach_ctx);
